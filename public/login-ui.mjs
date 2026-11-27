@@ -305,7 +305,11 @@ export function loginDialog({ dialog, seat, onChange, inform, version }) {
   function menu() {
     const current = seat();
     show(
-      `<div class="ey">Felt Circuit account</div><h2>${current ? 'Player account' : 'Sign in to play'}</h2><p>${current ? 'Your active seat identity:' : 'Use an existing identity to return to your seats, standings and private pools.'}</p>${current ? '<code class="hash detail" data-current></code>' : ''}<div class="login-options"><button class="btn primary" data-did>Sign in with an existing DID</button><button class="btn soft" data-flop>Connect FLOP wallet</button><button class="btn soft" data-eth>Connect Ethereum wallet</button><button class="btnlink" data-device>Use this browser’s local seat</button>${current ? '<button class="btnlink" data-logout>Sign out</button>' : ''}</div>`,
+      `<div class="ey">Player identity</div><h2>${current ? 'Player account' : 'Sign in to play'}</h2><p>${current ? 'Your active seat identity:' : 'Use the identity that owns your seats and club memberships.'}</p>${current ? '<code class="hash detail" data-current></code>' : ''}<div class="login-options">
+      <button class="login-method" data-did aria-label="Sign in with an existing DID"><span class="method-symbol" aria-hidden="true">ID</span><span><b>Existing DID</b><small>Sign locally with your Ed25519 key</small></span></button>
+      <button class="login-method" data-flop aria-label="Connect FLOP wallet"><span class="method-symbol" aria-hidden="true">F</span><span><b>FLOP wallet</b><small>Substrate-compatible wallet</small></span></button>
+      <button class="login-method" data-eth aria-label="Connect Ethereum wallet"><span class="method-symbol" aria-hidden="true">Ξ</span><span><b>Ethereum wallet</b><small>Sign with an Ethereum account</small></span></button>
+      <button class="btnlink" data-device>Use this browser’s local seat</button>${current ? '<button class="btnlink" data-logout>Sign out</button>' : ''}</div>`,
     );
     if (current)
       panel.querySelector('[data-current]').textContent =

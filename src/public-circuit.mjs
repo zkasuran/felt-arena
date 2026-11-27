@@ -2,10 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { handRecord, move, newHand, nextSeat, options, projectHand } from './tournament-hand.mjs';
 
-export const FORMATS = {
-  ladder: { name: 'Voltage Duel', seats: 2, stack: 1000, base: 40, handsPerLevel: 3 },
-  six: { name: 'Prism Six', seats: 6, stack: 1500, base: 50, handsPerLevel: 4 },
-};
+import { FORMATS } from '../public/tournament-formats.mjs';
+export { FORMATS };
 const names = ['Nova', 'Miso', 'Circuit', 'Jelly', 'Orbit'];
 const activeLimit = 32;
 const archiveLimit = 30;
@@ -117,7 +115,9 @@ export function advanceEvent(state, event, now) {
       // Rotate the big blind first, including when one of the preceding seats just busted.
       let button = nextBig;
       const back = () => {
-        do { button = (button + event.players.length - 1) % event.players.length; } while (!isIn(button));
+        do {
+          button = (button + event.players.length - 1) % event.players.length;
+        } while (!isIn(button));
       };
       back();
       if (remaining > 2) back();
@@ -176,6 +176,7 @@ export function lobbyView(state, did) {
       alive: e.players.filter((p) => p.stack).length,
       number: e.number,
       you: seatOf(e, did),
+      yourPlace: e.players.find((player) => player.did === did)?.place ?? null,
       players: e.players.map((p) => p.name),
     }));
   const history = state.events
@@ -191,10 +192,44 @@ export function lobbyView(state, did) {
       winner: e.players.find((p) => p.place === 1)?.name,
     }));
   const ranks = Object.values(state.ranks);
+  // The monitor is visible to everyone, including a player with a private seat elsewhere.
+  // Select only public fields; never send the hand, seed, deck or seat-specific projection.
+  const featured =
+    state.events.find((e) => e.status === 'playing' && !e.exhibition) ??
+    state.events.find((e) => e.status === 'playing') ??
+    state.events.find((e) => e.status === 'registering') ??
+    (history[0] && state.events.find((e) => e.id === history[0].id));
+  let spotlight = null;
+  if (featured) {
+    const hand = projectHand(featured.hand, -1);
+    spotlight = {
+      id: featured.id,
+      serial: featured.serial,
+      format: featured.format,
+      status: featured.status,
+      exhibition: featured.exhibition,
+      number: featured.number,
+      players: featured.players.map(({ name, stack, place, bot }) => ({
+        name,
+        stack,
+        place,
+        bot: Boolean(bot),
+      })),
+      board: hand?.board ?? [],
+      pot: hand?.pot ?? 0,
+      stacks: hand?.stacks ?? [],
+      actor: hand?.actor ?? -1,
+      button: hand?.button ?? -1,
+      street: hand?.street ?? null,
+      folded: hand?.folded ?? [],
+      settled: Boolean(hand?.result),
+    };
+  }
   return {
     formats: FORMATS,
     events,
     history,
+    spotlight,
     ladder: ranks
       .filter((p) => p.duels)
       .sort((a, b) => b.elo - a.elo || b.wins - a.wins)

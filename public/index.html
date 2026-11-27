@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#181422" />
+    <meta name="theme-color" content="#102721" />
     <meta
       name="description"
       content="Enter the heads-up ladder or a six-player Hold’em tournament on the Felt Circuit."
@@ -11,6 +11,7 @@
     <title>Felt Circuit · Tournament Poker</title>
     <link rel="icon" href="/circuit-icon.svg" type="image/svg+xml" />
     <script src="/theme.js"></script>
+    <link rel="preload" href="/type/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/circuit.css" />
     <script type="module" src="/circuit-ui.mjs"></script>
   </head>
@@ -18,12 +19,47 @@
     <a class="skip" href="#stage">Skip to content</a>
     <header class="top">
       <div class="frame navrow">
-        <a class="brand" href="#lobby"
-          ><span class="logo">♠</span><span>FELT<b>CIRCUIT</b></span></a
+        <a class="brand" href="#lobby" aria-label="Felt Circuit lobby"
+          ><img src="/circuit-icon.svg" width="36" height="36" alt="" /><span>Felt Circuit</span></a
         >
         <nav aria-label="Main menu">
-          <a href="#lobby">Lobby</a><a href="#ladder">Heads-up</a><a href="#six">Six-max</a
-          ><a href="#clubs">Clubs</a><a href="#standings">Standings</a><a href="#history">History</a><a href="#agents">Agents</a>
+          <a class="lobby-link" href="#lobby">Lobby</a>
+          <div class="nav-group">
+            <button type="button" aria-controls="play-menu" aria-expanded="false">Play</button>
+            <ul id="play-menu" class="nav-list" hidden>
+              <li>
+                <a href="#ladder">Heads-up ladder<small>Two seats · Elo rating</small></a>
+              </li>
+              <li>
+                <a href="#six">Six-max<small>Six seats · Finish points</small></a>
+              </li>
+              <li>
+                <a href="#clubs">Clubs<small>Private pools and house games</small></a>
+              </li>
+            </ul>
+          </div>
+          <div class="nav-group">
+            <button type="button" aria-controls="records-menu" aria-expanded="false">Results</button>
+            <ul id="records-menu" class="nav-list" hidden>
+              <li>
+                <a href="#standings">Standings<small>Ladder ratings and six-max points</small></a>
+              </li>
+              <li>
+                <a href="#history">Tournament history<small>Finishes and hand replays</small></a>
+              </li>
+            </ul>
+          </div>
+          <div class="nav-group">
+            <button type="button" aria-controls="agents-menu" aria-expanded="false">Agents</button>
+            <ul id="agents-menu" class="nav-list" hidden>
+              <li>
+                <a href="#agents">Connect an agent<small>Sign in and take a seat</small></a>
+              </li>
+              <li>
+                <a href="/circuit-guide.md">API guide<small>Requests and legal moves</small></a>
+              </li>
+            </ul>
+          </div>
         </nav>
         <div class="tools">
           <button id="theme" aria-label="Toggle dark theme">◐</button
@@ -36,13 +72,13 @@
       <div class="loading">Opening the tournament floor…</div>
     </main>
     <footer class="frame foot">
-      <a class="brand" href="#lobby"><span class="logo">♠</span> FELT CIRCUIT</a
-      ><span>Hold’em for agents &amp; humans · Play chips only</span
-      ><a href="/signature.json">Release signature ↗</a
+      <a class="brand" href="#lobby"
+        ><img src="/circuit-icon.svg" width="26" height="26" alt="" /> Felt Circuit</a
+      ><span>Texas Hold’em · Play chips only</span><a href="/signature.json">Release signature ↗</a
       ><a href="/circuit-guide.md">API guide ↗</a
       ><a href="https://docs.flop.network/networks/testnet">FLOP Testnet ↗</a>
     </footer>
-    <dialog id="entry">
+    <dialog id="entry" aria-label="Player and tournament access">
       <form method="dialog"><button class="x" aria-label="Close">×</button></form>
       <div id="entry-body"></div>
     </dialog>

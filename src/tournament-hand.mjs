@@ -175,7 +175,7 @@ export function projectHand(h, seat = -1) {
     bigSeat: h.bigSeat,
     actor: h.actor,
     deadline: h.deadline,
-    pot: total(h.paid),
+    pot: h.result ? total(h.result.pots.map((pot) => pot.amount)) : total(h.paid),
     turn: h.moves.length,
     bets: h.bets,
     stacks: h.result?.stacks ?? h.start.map((_, i) => remaining(h, i)),

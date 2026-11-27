@@ -33,7 +33,9 @@ const staticFiles = new Map([
   ['/theme.js', ['text/javascript; charset=utf-8', file('../public/theme.js')]],
   ['/skill.md', ['text/plain; charset=utf-8', file('../public/skill.md')]],
   ['/signature.json', ['application/json; charset=utf-8', file('../SIGNATURE.json')]],
-  ...['circuit-ui.mjs','club-ui.mjs','seat-key.mjs','login-ui.mjs','sign-login.mjs','circuit.css','circuit-icon.svg','circuit-guide.md'].map((name) =>
+  ['/type/newsreader-latin.woff2', ['font/woff2',file('../public/type/newsreader-latin.woff2')]],
+  ['/type/OFL.txt', ['text/plain; charset=utf-8',file('../public/type/OFL.txt')]],
+  ...['circuit-ui.mjs','room-view.mjs','room-nav.mjs','tournament-formats.mjs','club-ui.mjs','seat-key.mjs','login-ui.mjs','sign-login.mjs','circuit.css','circuit-icon.svg','circuit-guide.md'].map((name) =>
     ['/'+name, [name.endsWith('.mjs') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/plain', file('../public/'+name)]]),
 ]);
 const html = file('../public/index.html');
@@ -251,7 +253,7 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
 
   const server = createServer({ requestTimeout: 8000, headersTimeout: 5000, maxHeaderSize: 8192,
     connectionsCheckingInterval: 1000, keepAliveTimeout: 1500 }, async (request, response) => {
-    response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');

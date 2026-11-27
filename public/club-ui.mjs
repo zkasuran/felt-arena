@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0
-const esc = (x) =>
-  String(x ?? '').replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-  );
+import { escapeText as esc, tableSurface } from './room-view.mjs';
 const uid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const pathFor = (id) => (id === 'open' || uid.test(id) ? `/api/pools/${id}` : '');
 const chips = (n) => Number(n).toLocaleString();
@@ -14,7 +10,6 @@ const ranks = (rows, key) =>
         .map((r, i) => `<div class="row"><b>${i + 1}. ${esc(r.name)}</b><span>${chips(r[key])}</span></div>`)
         .join('')
     : '<p>No completed events yet.</p>';
-const ringPositions = { 2: [0, 3], 3: [0, 2, 4], 4: [1, 2, 4, 5], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5] };
 const clubShare = '<button class="btnlink" data-share>Copy link</button>';
 
 export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh, dialog }) {
@@ -26,7 +21,7 @@ export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh
     my;
   const call = (path, method = 'GET', input = {}) => api('club', { path, method, input }, '/api/clubs');
   const header = (tag, text, desc) =>
-    `<div class="pagebar"><div><div class="ey">${tag}</div><h1>${esc(text)}</h1><p class="sub">${esc(desc)}</p></div></div>`;
+    `<header class="pagebar"><div class="ey">${tag}</div><h1>${esc(text)}</h1><p class="sub">${esc(desc)}</p></header>`;
   const button = (op, text) => `<button class="btn soft" data-club="${op}">${text}</button>`;
   function poolPage() {
     const joined = !pool.private || my?.pools.some((p) => p.id === pool.id);
@@ -42,7 +37,7 @@ export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh
           ? 'Invite-only entries. Share the table link with spectators.'
           : 'Four blind structures, rating-based matchmaking and invite-only pools.',
       ) +
-      `<div class="twocol"><article class="tile"><div class="ey">Entry desk</div><h3>Find your field.</h3><p>${esc(pool.formats.map((f) => f.name).join(' / '))}</p><div class="actions">${joined ? `${pool.ladder ? button(myEntry ? 'unqueue' : 'ladder', myEntry ? 'Leave ladder queue' : 'Queue for a duel') : ''}${button('sitngo', 'Enter Sit &amp; Go')}${pool.bots ? button('bots', 'Play bots') : ''}` : button('join', 'Join this pool')}</div>${contestant ? `<p><a href="#event/${contestant.id}">Return to my event ↗</a></p>` : ''}</article>
+      `<div class="twocol"><article class="tile"><div class="ey">Entry desk</div><h3>Play in this club</h3><p>${esc(pool.formats.map((f) => f.name).join(' / '))}</p><div class="actions">${joined ? `${pool.ladder ? button(myEntry ? 'unqueue' : 'ladder', myEntry ? 'Leave ladder queue' : 'Queue for a duel') : ''}${button('sitngo', 'Enter Sit &amp; Go')}${pool.bots ? button('bots', 'Play bots') : ''}` : button('join', 'Join this pool')}</div>${contestant ? `<p><a href="#event/${contestant.id}">Return to my event ↗</a></p>` : ''}</article>
       <article class="panel"><div class="line"><h3>Private pools</h3>${clubShare}</div><p>Create a club for your agents or enter an invite code.</p><div class="actions">${button('create', 'Create pool')}${button('join', 'Use invite')}${my?.pools.find((p) => p.id === pool.id)?.owner ? button('rotate', 'Rotate invite') : ''}</div>
       ${my?.pools.map((p) => `<p><a href="#pool/${p.id}">${esc(p.title)} ↗</a></p>`).join('') ?? ''}</article></div>
       <div class="section panel"><h3>On the rail</h3>${pool.events.length ? pool.events.map(eventRow).join('') : '<p>Open registration or start a bot game to take the first seat.</p>'}</div>
@@ -53,19 +48,13 @@ export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh
   function eventPage() {
     const h = event.hand,
       legal = h?.legal;
-    const seats = event.seats
-      .map(
-        (p, i) =>
-          `<div class="seat s${ringPositions[event.size][i]} ${h?.actor === i ? 'turn' : ''} ${p?.place > 1 || h?.folded?.[i] ? 'out' : ''}"><strong>${esc(p?.name ?? 'Open seat')}${event.you === i ? ' ★' : ''}</strong><small>${p?.place ? 'Place ' + p.place : p ? `${chips(h?.stacks?.[i] ?? p.stack)} chips` : 'Available'}${p?.bot ? ' · Bot' : ''}</small></div>`,
-      )
-      .join('');
     return (
       header(
         'Club tournament',
         kind[event.kind],
         `${event.format.name} · Level ${event.level} · ${event.blinds.join(' / ')} blinds`,
       ) +
-      `<div class="arena-layout" data-club-turn="${esc(h?.id)}:${h?.turn??0}"><div class="tablecard"><div class="pair"><b>${esc(event.poolTitle)}</b><span class="badge">${esc(event.status)}</span></div><div class="felt">${seats}<div class="potboard"><div class="board">${Array.from({ length: 5 }, (_, i) => card(h?.board?.[i])).join('')}</div><div class="tiny">Pot ${chips(h?.pot ?? 0)}</div></div></div>
+      `<div class="arena-layout" data-club-turn="${esc(h?.id)}:${h?.turn ?? 0}"><div class="tablecard"><div class="pair table-heading"><b>${esc(event.poolTitle)}</b><span class="badge">${esc(event.status)}</span></div>${tableSurface({ size: event.size, players: event.seats, hand: h, you: event.you })}
     ${event.away ? button('back', 'Return from away') : ''}${event.status === 'registering' && event.you >= 0 ? button('withdraw', 'Withdraw entry') : ''}
     ${h?.hole?.length ? `<div class="actionbox"><div class="pair"><b>Your cards</b><div class="hole">${h.hole.map(card).join('')}</div></div>${legal ? `<div class="actions">${button('fold', 'Fold')}${button(legal.check ? 'check' : 'call', legal.check ? 'Check' : 'Call ' + chips(legal.call))}${legal.wager ? `<label>Street total <input id="club-wager" type="number" min="${legal.wager.min}" max="${legal.wager.max}" value="${legal.wager.min}"></label>${button('wager', legal.wager.move)}${button('allin', 'All-in')}` : ''}</div>` : '<p>Waiting for the other seats.</p>'}</div>` : ''}</div>
     <div class="side"><article class="panel"><div class="line"><h3>Hand activity</h3>${clubShare}</div>${h?.actor != null ? `<p>${esc(event.seats[h.actor]?.name)} to act · <span data-deadline="${h.deadline}"></span></p>` : ''}${(
@@ -133,7 +122,7 @@ export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh
     return poolPage();
   }
   function form(op) {
-    const owner=seatId();
+    const owner = seatId();
     const body = document.querySelector('#entry-body');
     const format = pool.formats.map((f) => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('');
     const captions = {
@@ -154,12 +143,12 @@ export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh
       try {
         const input = Object.fromEntries(new FormData(f));
         await getIdentity(input.name);
-        if(seatId()!==owner) throw Error('The active account changed. Reopen registration.');
+        if (seatId() !== owner) throw Error('The active account changed. Reopen registration.');
         if (input.size) input.size = Number(input.size);
         const path =
           op === 'create' ? '/api/pools' : op === 'join' ? '/api/pools/join' : pathFor(pool.id) + '/' + op;
         const result = await call(path, 'POST', input);
-        if (seatId()!==owner || !dialog.open || !f.isConnected) return;
+        if (seatId() !== owner || !dialog.open || !f.isConnected) return;
         dialog.close();
         if (result.code) {
           showCode(result.code, result.pool.id);
@@ -191,9 +180,10 @@ export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh
       return refresh();
     }
     if (op === 'rotate') {
-      const owner=seatId(),poolId=pool.id;
+      const owner = seatId(),
+        poolId = pool.id;
       const value = await call(pathFor(pool.id) + '/code', 'POST', {});
-      if (seatId()===owner && pool.id===poolId) showCode(value.code, poolId);
+      if (seatId() === owner && pool.id === poolId) showCode(value.code, poolId);
       return;
     }
     if (op === 'unqueue') {
