@@ -8,6 +8,9 @@ import { FLOP_GENESIS, readFinality } from './flop.mjs';
 import { publicKey, verifyText } from './identity.mjs';
 import { act, deal, handView, legal, prepare, receiptFor, sha256 } from './poker.mjs';
 import { Store } from './store.mjs';
+import { circuitRequest } from './circuit-api.mjs';
+import { sqliteStorage } from './circuit-storage.mjs';
+import { RoomError } from './public-circuit.mjs';
 
 const presets = {
   testnet: { id: 'testnet', name: 'Finality Table', description: 'Ranked heads-up play with a FLOP Testnet block in every deal.' },
@@ -24,8 +27,12 @@ const staticFiles = new Map([
   ['/app.mjs', ['text/javascript; charset=utf-8', file('../public/app.mjs')]],
   ['/theme.js', ['text/javascript; charset=utf-8', file('../public/theme.js')]],
   ['/skill.md', ['text/plain; charset=utf-8', file('../public/skill.md')]],
+  ['/signature.json', ['application/json; charset=utf-8', file('../SIGNATURE.json')]],
+  ...['circuit-ui.mjs','seat-key.mjs','circuit.css','circuit-icon.svg','circuit-guide.md'].map((name) =>
+    ['/'+name, [name.endsWith('.mjs') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/plain', file('../public/'+name)]]),
 ]);
 const html = file('../public/index.html');
+const classicHtml = file('../public/classic.html');
 
 class Fault extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -53,6 +60,7 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
   audience = 'http://127.0.0.1:8787' } = {}) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const db = new Store(path);
+  const circuit = sqliteStorage(db.db);
   const tables = Object.fromEntries(Object.keys(presets).map((id) => [id, db.load(id) ?? blankTable()]));
   const challenges = new Map();
   const limits = new Map();
@@ -236,6 +244,12 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
       if (request.headers['content-length'] > maxBody) throw new Fault(413, 'Request body exceeds 4096 bytes');
       if (!request.url?.startsWith('/') || request.url.length > 2048) throw new Fault(400, 'Invalid request path');
       const pathname = new URL(request.url, 'http://arena.invalid').pathname;
+      if (pathname === '/api/circuit') {
+        limit(request, pathname);
+        const params = new URL(request.url, audience).searchParams;
+        const body = request.method === 'POST' ? await jsonBody(request) : undefined;
+        return json(response, await circuitRequest({ storage: circuit, origin: audience, method: request.method, query: params, body }));
+      }
       if (pathname.startsWith('/api/')) return await api(request, response, pathname);
       if (request.method !== 'GET' && request.method !== 'HEAD') throw new Fault(405, 'Method not allowed');
       const asset = staticFiles.get(pathname);
@@ -243,15 +257,16 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
         response.writeHead(200, { 'Content-Type': asset[0], 'Cache-Control': 'no-cache' });
         return response.end(asset[1]);
       }
-      const route = /^\/(?:tables\/(?:testnet|practice)|leaderboard|developers)?$/.test(pathname) ||
+      const classic = /^\/(?:tables\/(?:testnet|practice)|leaderboard|developers)$/.test(pathname) ||
         (pathname.startsWith('/hands/') && idPattern.test(pathname.slice(7)));
+      const route = classic || /^\/(?:ladder|six-max|standings|history|agents)?$/.test(pathname) || (pathname.startsWith('/t/') && idPattern.test(pathname.slice(3)));
       response.writeHead(route ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-      return response.end(html);
+      return response.end(classic ? classicHtml : html);
     } catch (error) {
       if (response.destroyed) return;
-      if (!(error instanceof Fault)) console.error('Arena request failed:', error);
+      if (!(error instanceof Fault || error instanceof RoomError)) console.error('Arena request failed:', error);
       if (error.status === 413) response.setHeader('Connection', 'close');
-      return json(response, { error: error instanceof Fault ? error.message : 'Arena temporarily unavailable' }, error.status ?? 503);
+      return json(response, { error: error instanceof Fault || error instanceof RoomError ? error.message : 'Arena temporarily unavailable' }, error.status ?? 503);
     }
   });
 

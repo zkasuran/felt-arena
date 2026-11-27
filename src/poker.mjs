@@ -18,7 +18,7 @@ function commitment({ id, players, button, targetHeight, seed }) {
   return sha256(JSON.stringify(['felt/deal/v1', id, players, button, targetHeight, seed]));
 }
 
-function shuffle({ id, seed }, checkpoint) {
+export function shuffle({ id, seed }, checkpoint) {
   const deck = [...'shdc'].flatMap((suit) => [...ranks].map((rank) => rank + suit));
   let counter = 0;
   for (let i = deck.length - 1; i > 0; i--) {
@@ -35,7 +35,7 @@ function shuffle({ id, seed }, checkpoint) {
   return deck;
 }
 
-function compare(left, right) {
+export function compare(left, right) {
   for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return left[i] - right[i];
   return 0;
 }

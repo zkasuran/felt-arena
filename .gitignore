@@ -3,4 +3,7 @@ data/
 *.sqlite*
 .env
 node_modules/
+dist/
 CONTENT-*.html
+.vercel
+.env*.local

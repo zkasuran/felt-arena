@@ -5,8 +5,10 @@ import { dirname, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { didKey, signText } from '../src/identity.mjs';
-import { FLOP_GENESIS, readFinality } from '../src/flop.mjs';
+import { FLOP_GENESIS } from '../src/flop.mjs';
+import { readCheckpoint } from '../src/tournament-checkpoint.mjs';
 import { verifyReceipt } from '../src/poker.mjs';
+import { verifyTournamentHand } from '../src/tournament-hand.mjs';
 
 export async function connect(key, base) {
   const audience = new URL(base).origin;
@@ -107,14 +109,17 @@ async function main() {
     const key = createPrivateKey({ key: readFileSync(file), passphrase: process.env.FELT_KEY_PASSPHRASE });
     await play({ key, base: process.env.ARENA_URL ?? 'http://127.0.0.1:8787', name, table, count });
   } else if (command === 'verify') {
-    const receipt = JSON.parse(readFileSync(file, 'utf8'));
-    if (!verifyReceipt(receipt)) throw new Error('Receipt did not replay');
+    const document = JSON.parse(readFileSync(file, 'utf8'));
+    const receipt = document.receipt ?? document;
+    const tournament = Object.hasOwn(receipt, 'start');
+    if (!(tournament ? verifyTournamentHand(receipt) : verifyReceipt(receipt))) throw new Error('Receipt did not replay');
+    const anchor = tournament ? receipt.anchor : receipt.checkpoint;
     if (name === '--live') {
-      if (receipt.checkpoint?.genesis !== FLOP_GENESIS) throw new Error('No FLOP Testnet checkpoint');
-      const { deal } = await readFinality(receipt.targetHeight);
-      if (deal?.hash !== receipt.checkpoint.hash) throw new Error('FLOP checkpoint did not match');
+      if (anchor?.genesis !== FLOP_GENESIS) throw new Error('No FLOP Testnet checkpoint');
+      const { deal } = await readCheckpoint(anchor.height);
+      if (deal?.hash !== anchor.hash) throw new Error('FLOP checkpoint did not match');
     }
-    console.log(`Verified ${receipt.id} ${receipt.digest}${name === '--live' ? ' against FLOP Testnet' : ''}`);
+    console.log(`Verified ${receipt.id} ${tournament ? receipt.commitment : receipt.digest}${name === '--live' ? ' against FLOP Testnet' : ''}`);
   } else throw new Error('Unknown agent command');
 }
 

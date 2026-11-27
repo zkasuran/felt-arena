@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0
+import { advanceEvent, changeEvent, eventView, FORMATS, join, lobbyView, RoomError } from './public-circuit.mjs';
+import { transaction } from './circuit-storage.mjs';
+import { checkpoint } from './tournament-checkpoint.mjs';
+import { publicKey, verifyText } from './identity.mjs';
+
+export const envelope = (origin, did, command, time, nonce, data) =>
+  JSON.stringify(['felt/circuit/v2', origin, did, command, time, nonce, data]);
+
+export async function circuitRequest({
+  storage,
+  origin,
+  method,
+  query,
+  body,
+  getAnchor = checkpoint,
+  clock = Date.now,
+}) {
+  if (!['GET', 'POST'].includes(method)) throw new RoomError(405, 'Use GET or signed POST.');
+  const now = clock();
+  let command = 'view',
+    did = null,
+    nonce = null,
+    data = Object.fromEntries(query);
+  if (method === 'POST') {
+    if (!body || typeof body !== 'object') throw new RoomError(400, 'Expected a signed message.');
+    ({ command, did, nonce, data } = body);
+    const key = publicKey(did);
+    if (
+      !key ||
+      !Number.isSafeInteger(body.time) ||
+      Math.abs(now - body.time) > 60_000 ||
+      typeof nonce !== 'string' ||
+      !/^[a-zA-Z0-9-]{16,64}$/.test(nonce) ||
+      !data ||
+      typeof data !== 'object' ||
+      Array.isArray(data) ||
+      !verifyText(key, envelope(origin, did, command, body.time, nonce, data), body.signature)
+    )
+      throw new RoomError(401, 'Invalid or expired seat signature.');
+    if (!['view', 'join', 'act', 'leave'].includes(command))
+      throw new RoomError(400, 'Unknown tournament command.');
+  }
+  return transaction(storage, async (state) => {
+    let changed = false;
+    const events = [];
+    for (const e of state.events) {
+      if (e.status === 'registering') {
+        const seats = e.players.filter((p) => now - p.joined < 30 * 60_000);
+        if (seats.length !== e.players.length) {
+          e.players = seats;
+          changed = true;
+        }
+        if (!seats.length) continue;
+      }
+      // A lobby reader can resume an idle table. The saved deadline determines the timeout.
+      if (!data.event || data.event === e.id) changed = advanceEvent(state, e, now) || changed;
+      events.push(e);
+    }
+    state.events = events;
+    let event = data.event && events.find((e) => e.id === data.event);
+    if (command === 'view' && data.event && !event) throw new RoomError(404, 'Tournament not found.');
+    if (data.receipt) {
+      if (command !== 'view') throw new RoomError(400, 'Receipts are read-only.');
+      const receipt = event?.history.find((h) => h.id === data.receipt);
+      if (!receipt) throw new RoomError(404, 'Hand record not found.');
+      return { value: { receipt, players: event.players }, changed };
+    }
+    if (command !== 'view') {
+      state.used = state.used.filter((x) => x.expires > now);
+      const prior = state.used.find((x) => x.did === did && x.nonce === nonce);
+      if (prior) {
+        const previous = events.find((e) => e.id === prior.event);
+        return { changed, value: { replay: true, event: previous ? eventView(previous, did) : null } };
+      }
+      if (state.used.length >= 1500) throw new RoomError(429, 'Circuit busy. Try again shortly.');
+      if (command === 'join') {
+        const settings = Object.hasOwn(FORMATS, data.format) && FORMATS[data.format];
+        const ready =
+          settings &&
+          !data.exhibition &&
+          events.some(
+            (e) =>
+              e.format === data.format &&
+              e.status === 'registering' &&
+              e.players.length === settings.seats - 1 &&
+              !e.players.some((p) => p.did === did),
+          );
+        event = join(state, did, data, now, ready ? await getAnchor() : null);
+      } else {
+        if (!event) throw new RoomError(400, 'A tournament id is required.');
+        changeEvent(state, event, did, command, data, now);
+      }
+      state.used.push({ did, nonce, expires: body.time + 60_001, event: event.id });
+      changed = true;
+    }
+    if (event) return { value: { event: eventView(event, did) }, changed };
+    return { value: lobbyView(state, did), changed };
+  });
+}

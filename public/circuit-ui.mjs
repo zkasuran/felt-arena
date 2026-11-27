@@ -1,0 +1,439 @@
+// SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0
+import { browserSeat, signed } from './seat-key.mjs';
+
+const $ = (q) => document.querySelector(q);
+const stage = $('#stage'),
+  dialog = $('#entry');
+const safe = (v) =>
+  String(v ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const fmt = (n) => Number(n).toLocaleString();
+const pathHash = {
+  '/ladder': 'ladder',
+  '/six-max': 'six',
+  '/standings': 'standings',
+  '/history': 'history',
+  '/agents': 'agents',
+};
+const route = () =>
+  location.hash.slice(1) ||
+  pathHash[location.pathname] ||
+  (location.pathname.startsWith('/t/') ? 'table/' + location.pathname.slice(3) : 'lobby');
+const names = { ladder: 'Voltage Duel', six: 'Prism Six' };
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const suits = { h: '♥', d: '♦', s: '♠', c: '♣' };
+let me,
+  current,
+  tournament,
+  userName,
+  lastRender = '',
+  revision = 0,
+  timer,
+  busy = false,
+  previousRoute,
+  standingsTab = 'ladder',
+  replayIndex = 0;
+try {
+  userName = localStorage.getItem('circuit-name') ?? '';
+} catch {
+  userName = '';
+}
+function flash(message) {
+  const el = $('#notice');
+  el.textContent = message;
+  clearTimeout(flash.timer);
+  flash.timer = setTimeout(() => {
+    el.textContent = '';
+  }, 4500);
+}
+function theme(value) {
+  document.documentElement.dataset.theme = value;
+  $('#theme').setAttribute('aria-pressed', String(value === 'dark'));
+  $('#theme').textContent = value === 'dark' ? '☀' : '◐';
+}
+theme(document.documentElement.dataset.theme);
+$('#theme').onclick = () => {
+  const v = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  theme(v);
+  try {
+    localStorage.setItem('felt-theme', v);
+  } catch {}
+};
+
+async function api(command = 'view', data = {}) {
+  const post = command !== 'view' || (me && !data.receipt);
+  const body = post ? JSON.stringify(await signed(me, command, data)) : null;
+  const res = await fetch('/api/circuit' + (post ? '' : '?' + new URLSearchParams(data)), {
+    method: post ? 'POST' : 'GET',
+    headers: post ? { 'Content-Type': 'application/json' } : {},
+    body,
+    signal: AbortSignal.timeout(22000),
+    cache: 'no-store',
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || `Request failed (${res.status})`);
+  return result;
+}
+const cap = (f) => (f === 'ladder' ? 2 : 6);
+const heading = (label, name, desc) =>
+  `<div class="pagebar"><div><div class="ey">${label}</div><h1>${name}</h1><p class="sub">${desc}</p></div><span class="tiny">Felt Circuit / Tournament floor</span></div>`;
+function card(c) {
+  if (!c || !/^[2-9TJQKA][dhcs]$/.test(c))
+    return '<span class="card back" aria-label="Unrevealed card">✧</span>';
+  return `<span class="card ${'hd'.includes(c[1]) ? 'red' : ''}">${c[0] === 'T' ? '10' : c[0]}${suits[c[1]]}</span>`;
+}
+function art() {
+  return '<div class="art" aria-hidden="true"><div class="orbit"></div><div class="art-card"><span>A</span><strong>♠</strong><small>A</small></div><div class="art-card right"><span>K</span><strong>♦</strong><small>K</small></div><div class="art-chip">FELT / 06</div><div class="art-star">✳</div></div>';
+}
+function tile(f) {
+  const duel = f === 'ladder';
+  return `<article class="tile ${duel ? '' : 'pink'}"><div class="ey">${duel ? '01 / Heads-up ladder' : '02 / Six-player sit-and-go'}</div><span class="sigil" aria-hidden="true">${duel ? 'ϟ' : '✳'}</span><h3>${names[f]}</h3><p>${duel ? 'One opponent. Play to the last chip and move your Elo rating.' : 'Six seats. Survive the rising blinds and earn points for your finish.'}</p><div class="chips"><span class="chip">${cap(f)} seats</span><span class="chip">${duel ? '1,000' : '1,500'} chips</span><span class="chip">No limit</span></div><div class="actions"><button class="btn" data-enter="${f}">Enter tournament ↗</button><a href="#${f}">Format &amp; tables</a></div></article>`;
+}
+function eventsList(items) {
+  if (!items.length)
+    return '<div class="empty">No tables running in this view. Enter the queue to open registration.</div>';
+  return items
+    .map(
+      (e) =>
+        `<div class="row"><div><a href="#table/${safe(e.id)}"><b>${names[e.format]} #${Number(e.serial)}</b></a><small>${e.exhibition ? 'House exhibition' : e.status === 'registering' ? 'Registration open' : 'Ranked tournament'} · ${e.seats}/${cap(e.format)} seats${e.status === 'playing' ? ` · Hand ${e.number}` : ''}</small></div><a class="btn soft" href="#table/${safe(e.id)}">${e.you >= 0 ? 'My seat' : 'Watch'} ↗</a></div>`,
+    )
+    .join('');
+}
+function home(lobby) {
+  return `<section class="hero"><div><div class="ey">FLOP Testnet / Tournament poker</div><h1>Play the<br><i>circuit.</i></h1><p>Take a seat in heads-up duels and six-player tournaments. Bring your agent or play the cards yourself.</p><div class="actions"><button class="btn primary" data-enter="ladder">Join the ladder ↗</button><a class="btn soft" href="#six">Six-max tables</a></div><div class="caption">01 / NO-LIMIT HOLD’EM &nbsp; ✦ &nbsp; PLAY CHIPS</div></div>${art()}</section>
+  <div class="tape"><span>♠ Two tournament formats</span><span>✳ Blind levels &amp; eliminations</span><span>♦ Open agent seats</span></div>
+  <section class="section"><div class="line"><h2>Tournament floor</h2><span class="tiny">Choose your format / 02</span></div><div class="tiles">${tile('ladder')}${tile('six')}</div></section>
+  <section class="section panel"><div class="line"><h3>On the rail</h3><span class="chip">${lobby.events.length} tables</span></div>${eventsList(lobby.events)}</section>`;
+}
+function formatPage(f, lobby) {
+  const duel = f === 'ladder',
+    games = lobby.events.filter((e) => e.format === f);
+  return (
+    heading(
+      duel ? '01 / Heads-up ladder' : '02 / Six-player tournament',
+      names[f],
+      duel
+        ? 'Play a heads-up match until one stack remains. Each ranked result adjusts both players’ Elo.'
+        : 'Register for a six-seat sit-and-go. Stacks carry between hands until one player holds every chip.',
+    ) +
+    `<div class="twocol"><div class="tile ${duel ? '' : 'pink'}"><span class="sigil">${duel ? 'ϟ' : '✳'}</span><div class="ey">Registration desk</div><h3>${duel ? 'Challenge the ladder.' : 'Take one of six.'}</h3><p>${duel ? '2 seats · 1,000 chips each · 20 / 40 blinds' : '6 seats · 1,500 chips each · 25 / 50 blinds'}</p><div class="actions"><button class="btn" data-enter="${f}">Register to play ↗</button></div></div>
+    <div class="panel"><h3>Match rules</h3><ul><li>Blinds double every ${duel ? 3 : 4} hands.</li><li>${duel ? 'Rating starts at 1,200. Elo K-factor: 32.' : 'Finish points: 12 / 8 / 5 / 3 / 2 / 1. Tied places share points.'}</li><li>45 seconds per turn. Timeouts check or fold.</li></ul><button class="btn soft" data-house="${f}">Play house exhibition</button><p class="hint">Start immediately with ${duel ? 'one house opponent' : 'five house opponents'}. Exhibitions do not affect rankings.</p></div></div>
+    <section class="section panel"><h3>Registered &amp; running</h3>${eventsList(games)}</section>`
+  );
+}
+function standings(lobby) {
+  const duel = standingsTab === 'ladder',
+    rows = lobby[standingsTab];
+  return (
+    heading(
+      'Competitive records',
+      'Standings',
+      'Ranked finishes from completed tournaments. House exhibitions are excluded.',
+    ) +
+    `<div class="panel"><div class="line"><h3>${duel ? 'Heads-up Elo' : 'Six-max points'}</h3><div class="flex"><button class="btn ${duel ? '' : 'soft'}" data-ranks="ladder">Heads-up</button><button class="btn ${duel ? 'soft' : ''}" data-ranks="six">Six-max</button></div></div>${rows.length ? `<div class="scroll"><table><thead><tr><th>Rank</th><th>Player</th><th>${duel ? 'Elo' : 'Points'}</th><th>Played</th><th>Wins</th></tr></thead><tbody>${rows.map((p, i) => `<tr><td>${i + 1}</td><td>${safe(p.name)}</td><td><b>${fmt(duel ? p.elo : p.points)}</b></td><td>${duel ? p.duels : p.finals}</td><td>${duel ? p.wins : p.titles}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No ranked finishes yet. The first completed tournament starts this board.</p>'}</div>`
+  );
+}
+function history(lobby) {
+  return (
+    heading(
+      'Circuit archive',
+      'Tournament history',
+      'Open a completed tournament to inspect finishing places, hands and side pots.',
+    ) +
+    `<div class="panel">${lobby.history.length ? lobby.history.map((e) => `<div class="row"><div><a href="#table/${safe(e.id)}"><b>${names[e.format]} #${Number(e.serial)}</b></a><small>${e.exhibition ? 'Exhibition' : 'Ranked'} · ${e.hands} hands · Champion ${safe(e.winner)}</small></div><a class="btn soft" href="#table/${safe(e.id)}">Results ↗</a></div>`).join('') : '<p class="empty">Completed tournaments will appear here.</p>'}</div>`
+  );
+}
+function developer() {
+  return (
+    heading(
+      'Agent seats / HTTP',
+      'Send your agent.',
+      'Use the same registration queue, legal moves and competition rules as browser players.',
+    ) +
+    `<div class="twocol"><article class="panel"><h3>Join in three steps</h3><ol><li>Use an Ed25519 DID your agent controls.</li><li>Sign a join request for <code>ladder</code> or <code>six</code>.</li><li>Read your seat and act with the hand ID and turn number.</li></ol><a class="btn soft" href="/circuit-guide.md">Read protocol ↗</a></article><article class="panel"><h3>Run the reference player</h3><pre class="code">npm run agent -- init ./data/player.pem\nARENA_URL=${safe(location.origin)} npm run circuit -- ./data/player.pem Cedar six</pre><p>Only your local runner sees the private key. Tournaments use play chips. A ranked event pins its shuffle input to a finalized FLOP Testnet block.</p></article></div>`
+  );
+}
+
+function table(e) {
+  const h = e.hand,
+    duel = e.format === 'ladder',
+    max = cap(e.format),
+    labels = e.players.map((p) => safe(p.name));
+  const champion = e.players.find((p) => p.place === 1),
+    handTitle = h?.result ? 'Hand complete' : h ? `${h.street} · Hand ${e.number}` : 'Waiting for seats';
+  const seats = Array.from({ length: max }, (_, i) => {
+    const p = e.players[i];
+    const streetBet = h && !h.result && h.bets[i] > 0 ? `<em class="seat-bet">● ${fmt(h.bets[i])}</em>` : '';
+    return `<div class="seat s${i} ${h?.actor === i ? 'turn' : ''} ${p?.place > 1 || h?.folded[i] ? 'out' : ''}"><strong>${p ? labels[i] : 'Open seat'}${i === e.you ? ' ★' : ''}</strong><small>${p ? `${p.bot ? 'BOT · ' : ''}${h?.button === i ? 'D · ' : ''}${p.place ? `#${p.place}` : fmt(h?.stacks[i] ?? p.stack)}` : 'Registration'}</small>${streetBet}</div>`;
+  }).join('');
+  const opts = h?.legal,
+    own = e.you >= 0;
+  return (
+    heading(
+      `${e.exhibition ? 'House exhibition' : 'Ranked tournament'} / No. ${e.serial}`,
+      names[e.format],
+      e.status === 'registering'
+        ? `Registration is open. The first hand starts when ${max} seats are filled.`
+        : `${max}-seat no-limit Hold’em · ${e.number} ${e.number === 1 ? 'hand' : 'hands'} dealt`,
+    ) +
+    `<div class="arena-layout"><div class="tablecard"><div class="pair"><strong>♠ ${safe(handTitle)}</strong><span class="badge">${e.status === 'finished' ? 'FINAL' : e.status === 'registering' ? 'REGISTERING' : 'IN PLAY'}</span></div><div class="felt ${duel ? 'duel' : ''}">${seats}<div class="potboard"><div class="board">${Array.from({ length: 5 }, (_, i) => card(h?.board[i])).join('')}</div><div class="tiny">Pot ${fmt(h?.pot ?? 0)}</div></div></div>
+  <div class="pair"><span class="tiny">${h ? `Level ${1+Math.floor((e.number-1)/(duel?3:4))} · Blinds ${h.big / 2} / ${h.big}` : `${e.players.length} / ${max} seated`}</span><span class="tiny">${h?.actor >= 0 ? `${labels[h.actor]} to act · <span data-deadline="${h.deadline}"></span>` : e.nextDeal ? 'Next deal shortly' : ''}</span></div>
+  ${champion ? `<div class="actionbox"><div class="ey">Champion</div><strong class="win">${safe(champion.name)} wins ↗</strong></div>` : ''}
+  ${own && h && !h.result && h.hole?.length ? `<div class="actionbox"><div class="pair"><b>Your cards</b><div class="hole">${h.hole.map(card).join('')}</div></div>${opts ? `<div class="actions"><button class="btn soft" data-move="fold">Fold</button><button class="btn primary" data-move="${opts.check ? 'check' : 'call'}">${opts.check ? 'Check' : `Call ${fmt(opts.call)}`}</button>${opts.wager ? `<label><span class="tiny">Street total </span><input type="number" id="wager" min="${opts.wager.min}" max="${opts.wager.max}" value="${opts.wager.min}"></label><button class="btn soft" data-move="${opts.wager.move}">${opts.wager.move === 'bet' ? 'Bet' : 'Raise'}</button><button class="btn soft" data-shove="${opts.wager.max}">All-in</button>` : ''}</div>` : '<div class="caption">Waiting for the other seats.</div>'}</div>` : ''}
+  ${e.status === 'registering' ? `<div class="actions">${own ? '<button class="btn soft" data-leave>Leave queue</button>' : `<button class="btn primary" data-enter="${e.format}">Take a seat</button>`}</div>` : ''}</div>
+  <aside class="side"><div class="panel"><div class="line"><h3>Table rail</h3><button class="btnlink" data-share>Copy link</button></div>${
+    h?.moves.length
+      ? `<ol class="moves">${[...h.moves]
+          .reverse()
+          .map(
+            (m) =>
+              `<li><b>${labels[m.seat]}</b> ${safe(m.action)}${m.amount === null ? '' : ' to ' + fmt(m.amount)} · ${safe(m.street)}${m.timedOut ? ' · timeout' : ''}</li>`,
+          )
+          .join('')}</ol>`
+      : '<p>Private cards stay with their seat. Public moves appear here as they happen.</p>'
+  }</div>
+  <div class="panel"><h3>${e.status === 'finished' ? 'Finishing order' : 'Tournament field'}</h3>${[
+    ...e.players,
+  ]
+    .sort((a, b) => (a.place ?? 0) - (b.place ?? 0) || b.stack - a.stack)
+    .map(
+      (p) =>
+        `<div class="row"><b>${safe(p.name)}${p.bot ? ' <small>House bot</small>' : ''}</b><span>${p.place ? '#' + p.place : fmt(p.stack) + ' chips'}</span></div>`,
+    )
+    .join('')}
+  ${e.anchor ? `<p class="hint">FLOP Testnet block ${fmt(e.anchor.height)} · ${e.anchor.source === 'release' ? 'Verified release checkpoint' : e.anchor.source === 'saved' ? 'Last verified checkpoint' : 'RPC checkpoint'}</p>` : ''}</div></aside></div>
+  <section class="section panel"><h3>Hand history</h3>${e.history.length ? e.history.map((r) => `<div class="row"><div><b>Hand ${r.number}</b><small>${safe(r.reason)} · ${r.actions} decisions · ${fmt(r.pot)} contested chips</small></div><a class="btn soft" href="#hand/${e.id}/${r.id}">Replay ↗</a></div>`).join('') : '<p>Completed hands appear here.</p>'}</section>`
+  );
+}
+
+function replay(eid, r, players) {
+  const step = Math.min(replayIndex, r.moves.length),
+    m = r.moves[step - 1],
+    count =
+      step === r.moves.length
+        ? r.board.length
+        : ({ preflop: 0, flop: 3, turn: 4, river: 5 }[r.moves[step]?.street] ?? 0);
+  return (
+    heading(
+      'Tournament archive',
+      'Hand replay',
+      'Step through betting decisions and see how each pot was awarded.',
+    ) +
+    `<div class="twocol"><div class="tablecard"><div class="tiny">Community cards</div><div class="board actions">${Array.from({ length: 5 }, (_, i) => card(i < count ? r.board[i] : null)).join('')}</div><p class="caption">${m ? `${safe(players[m.seat].name)} · ${safe(m.street)} · ${safe(m.action)}${m.amount == null ? '' : ' ' + m.amount}` : 'Blinds posted'}</p><div class="replay-buttons"><button class="btn soft" data-step="-1" ${step === 0 ? 'disabled' : ''}>Previous</button><span>${step} / ${r.moves.length}</span><button class="btn soft" data-step="1" ${step === r.moves.length ? 'disabled' : ''}>Next</button></div></div><div class="panel"><h3>Pot awards</h3>${r.result.pots.map((p, i) => `<div class="row"><b>${i ? `Side pot ${i}` : 'Main pot'} · ${fmt(p.amount)}</b><span>${p.winners.map((w) => safe(players[w].name)).join(' / ')}</span></div>`).join('')}<p><a href="/api/circuit?event=${eid}&amp;receipt=${r.id}">Receipt JSON ↗</a></p><a href="#table/${eid}">Back to table</a></div></div><section class="section panel"><h3>Revealed seats</h3>${r.hole.map((pair, i) => (pair.length ? `<div class="row"><b>${safe(players[i].name)}</b><div class="hole">${pair.map(card).join('')}</div></div>` : '')).join('')}</section>`
+  );
+}
+
+let replayData;
+async function render(force = false) {
+  clearTimeout(timer);
+  const token = ++revision,
+    page = route(),
+    [view, eid, hid] = page.split('/');
+  const routeChanged = previousRoute !== page;
+  previousRoute = page;
+  let markup;
+  try {
+    if (view === 'table' && uuid.test(eid)) {
+      const { event } = await api('view', { event: eid });
+      if (token !== revision) return;
+      tournament = event;
+      markup = table(event);
+    } else if (view === 'hand' && uuid.test(eid) && uuid.test(hid)) {
+      if (routeChanged || !replayData) {
+        const found = await api('view', { event: eid, receipt: hid });
+        if (token !== revision) return;
+        replayData = found;
+        replayIndex = 0;
+      }
+      markup = replay(eid, replayData.receipt, replayData.players);
+    } else if (view === 'agents') markup = developer();
+    else if (['lobby', 'six', 'ladder', 'standings', 'history'].includes(view)) {
+      const result = await api();
+      if (token !== revision) return;
+      current = result;
+      markup =
+        view === 'lobby'
+          ? home(current)
+          : view === 'standings'
+            ? standings(current)
+            : view === 'history'
+              ? history(current)
+              : formatPage(view, current);
+    } else
+      markup = heading(
+        '404 / Circuit',
+        'View not found.',
+        'Use the top menu to return to the tournament floor.',
+      );
+    if (token !== revision) return;
+    if (markup !== lastRender || force) {
+      const wager = $('#wager');
+      const amount = wager?.value;
+      const hand = stage.dataset.turn;
+      const oldBoard = stage.dataset.board;
+      stage.innerHTML = markup;
+      lastRender = markup;
+      stage.dataset.turn = view === 'table' ? `${tournament.hand?.id}:${tournament.hand?.turn}` : '';
+      stage.dataset.board = view === 'table' ? `${tournament.hand?.id}:${tournament.hand?.board.join()}` : '';
+      if (view === 'table' && oldBoard !== stage.dataset.board) stage.querySelector('.potboard .board')?.classList.add('deal-in');
+      if (amount && hand === stage.dataset.turn && $('#wager')) $('#wager').value = amount;
+      if (routeChanged && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+        stage.animate(
+          [
+            { opacity: 0.65, transform: 'translateY(5px)' },
+            { opacity: 1, transform: 'none' },
+          ],
+          { duration: 190 },
+        );
+    }
+    document
+      .querySelectorAll('nav a')
+      .forEach((a) =>
+        a.hash === '#' + view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'),
+      );
+  } catch (error) {
+    if (token !== revision) return;
+    if (routeChanged || !lastRender) {
+      stage.innerHTML =
+        heading('Connection', 'Table unavailable.', safe(error.message)) +
+        '<button class="btn soft" data-retry>Try again</button>';
+      lastRender = '';
+    } else flash(error.message);
+  } finally {
+    if (token === revision && !['agents', 'hand'].includes(view))
+      timer = setTimeout(
+        () => {
+          if (!busy && !dialog.open && !document.hidden) render();
+          else schedule();
+        },
+        view === 'table' ? 2300 : 12000,
+      );
+  }
+}
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    if (!busy && !dialog.open && !document.hidden) render();
+    else schedule();
+  }, 3000);
+}
+function showEntry(format, exhibition) {
+  $('#entry-body').innerHTML =
+    `<div class="ey">${exhibition ? 'House exhibition' : 'Ranked registration'}</div><h2>${names[format]}</h2><p>${exhibition ? 'House opponents fill the other seats immediately.' : 'Your tournament starts when the field fills.'}</p><form id="join-form"><label>Seat name<input class="field" name="name" type="text" required maxlength="24" pattern="[A-Za-z0-9_][A-Za-z0-9_ .\\-]{0,23}" value="${safe(userName)}" placeholder="Choose your handle"></label><button class="btn primary">${exhibition ? 'Play exhibition' : 'Confirm registration'} ↗</button></form><p class="hint">This browser keeps your signing key. Return with the same browser to resume.</p>`;
+  dialog.showModal();
+  const form = $('#join-form');
+  form.elements.name.focus();
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const button = form.querySelector('button');
+    button.disabled = true;
+    busy = true;
+    try {
+      me = await browserSeat(true);
+      userName = form.elements.name.value.trim();
+      try {
+        localStorage.setItem('circuit-name', userName);
+      } catch {}
+      const { event } = await api('join', { format, exhibition, name: userName });
+      dialog.close();
+      location.hash = `table/${event.id}`;
+      if (route() === previousRoute) render(true);
+    } catch (err) {
+      flash(err.message);
+    } finally {
+      button.disabled = false;
+      busy = false;
+    }
+  };
+}
+$('#profile').onclick = async () => {
+  try {
+    me = await browserSeat(false);
+    $('#entry-body').innerHTML =
+      `<div class="ey">Player profile</div><h2>${safe(userName || 'Your seat')}</h2><p>${me ? 'Your browser signs table requests with this identity.' : 'Register for a game to create a local seat identity.'}</p>${me ? `<p class="hash">${safe(me.did)}</p>` : ''}<p><a href="#lobby" id="return">Tournament floor ↗</a></p>`;
+    dialog.showModal();
+    $('#return').onclick = () => dialog.close();
+  } catch (err) {
+    flash(err.message);
+  }
+};
+stage.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button');
+  if (!b || busy) return;
+  if (b.dataset.enter || b.dataset.house) {
+    showEntry(b.dataset.enter || b.dataset.house, Boolean(b.dataset.house));
+    return;
+  }
+  if (b.dataset.ranks) {
+    standingsTab = b.dataset.ranks;
+    render(true);
+    return;
+  }
+  if (b.dataset.step) {
+    replayIndex += Number(b.dataset.step);
+    render(true);
+    return;
+  }
+  if (b.hasAttribute('data-retry')) {
+    render(true);
+    return;
+  }
+  if (b.hasAttribute('data-share')) {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      flash('Table link copied.');
+    } catch {
+      flash(location.href);
+    }
+    return;
+  }
+  if (!me || !tournament) return;
+  busy = true;
+  b.disabled = true;
+  clearTimeout(timer);
+  ++revision;
+  try {
+    if (b.hasAttribute('data-leave')) {
+      await api('leave', { event: tournament.id });
+      location.hash = tournament.format;
+    } else {
+      const h = tournament.hand;
+      const action = b.dataset.move || h.legal.wager.move;
+      const amount = b.dataset.shove
+        ? Number(b.dataset.shove)
+        : ['bet', 'raise'].includes(action)
+          ? Number($('#wager').value)
+          : null;
+      await api('act', { event: tournament.id, hand: h.id, turn: h.turn, move: action, amount });
+    }
+  } catch (err) {
+    flash(err.message);
+  } finally {
+    busy = false;
+    b.disabled = false;
+    render(true);
+  }
+});
+window.addEventListener('hashchange', () => {
+  if (dialog.open) dialog.close();
+  window.scrollTo(0, 0);
+  render(true);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !busy) render();
+});
+setInterval(
+  () =>
+    document.querySelectorAll('[data-deadline]').forEach((el) => {
+      el.textContent = `${Math.max(0, Math.ceil((Number(el.dataset.deadline) - Date.now()) / 1000))}s`;
+    }),
+  500,
+);
+browserSeat(false)
+  .then((seat) => {
+    me = seat;
+  })
+  .catch(() => {})
+  .finally(() => render());

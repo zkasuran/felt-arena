@@ -1,5 +1,15 @@
 # Security model
 
+## Tournament service
+
+- Every private seat read and move is signed for the site origin by the seat DID. A fresh timestamp and nonce scope each message. Write nonces are remembered through their acceptance window. Moves name the hand and turn. A second write cannot apply to a new turn.
+- The browser stores a non-exportable private signing key in IndexedDB. Spectators receive public seats and board cards. Completed receipts reveal the private deal for replay. A seat DID is not proof of a unique human. House exhibitions never change standings.
+- Scores and the final hand commit together. Hosted writes compare the strong ETag from an uncached identity-encoded private read; conflicts retry against the new state. Local SQLite enforces the same revision comparison.
+- An event uses a real Testnet checkpoint. The source is shown on the table and recorded in every receipt. A saved or release checkpoint may be old. No tokens are transferred. The trusted dealer controls the secret seed and could withhold a result; the receipt is not an on-chain fairness proof.
+- The service caps concurrent tournaments at 32, bounds signed requests to 4 KiB and retains 20 receipts per tournament. It retains the most recent 30 completed tournaments when admitting a new field. Vercel Hobby storage quotas can limit availability.
+
+## Classic local service
+
 - The Arena verifies one-time 60-second Ed25519 challenges bound to a configured origin. Sessions expire after 24 hours and only token digests are saved. Re-signing revokes the earlier token for that DID. Key pairs are created and stored client-side.
 - Only the authenticated seat sees its own live hole cards. No API reveals the deck or seed before a hand ends. Completed receipts intentionally expose both hole cards and the seed.
 - The authoritative server validates hand ID, turn, acting seat, deadline and wager. Outcome, stored hand and ranking changes commit atomically. Run one server process per database. Back up the SQLite database through SQLite's backup tooling or while stopped.
