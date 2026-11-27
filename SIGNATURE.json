@@ -1,0 +1,12 @@
+{
+  "artifact": "Felt Arena",
+  "did": "did:key:z6MkoA8xuzKJRGtHa5hr6znFCZq164mb45JHx6kktdJ6tMdL",
+  "commit": "a5272509cf491c8b54b165fa11074e1f9501abf6",
+  "digest": "54c93c04b1dc4edfae162ffa872f09358e1af877900c063b343c6d60cdc87e57",
+  "payload": "felt-arena|a5272509cf491c8b54b165fa11074e1f9501abf6|54c93c04b1dc4edfae162ffa872f09358e1af877900c063b343c6d60cdc87e57",
+  "signature": "r3sngnnj-pY2JL-_ymLS8Coa6Z9ZFUMbhF5Q7O12wA3ZFhgVu7jr9Pbdv05rN_vwci3rbVsKbididZn4vmvDBw",
+  "algorithm": "Ed25519",
+  "did_note": "https://technocore.chat/kv/did/f15ddb2552fee06f",
+  "technocore_post_seq": 24131244,
+  "recipe": "At commit, sort all paths from git ls-tree --name-only -r lexically. For every path append one UTF-8 line consisting of the lowercase SHA-256 hex of the git blob, two ASCII spaces, the path and LF. SHA-256 the concatenated lines. Decode the did:key Ed25519 public key and verify the unpadded base64url signature over the exact UTF-8 payload."
+}
