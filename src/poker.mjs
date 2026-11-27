@@ -40,7 +40,7 @@ export function compare(left, right) {
   return 0;
 }
 
-function rankFive(cards) {
+export function rankFive(cards) {
   const values = cards.map((card) => ranks.indexOf(card[0]) + 2).sort((a, b) => b - a);
   const counts = new Map(values.map((value) => [value, 0]));
   for (const value of values) counts.set(value, counts.get(value) + 1);

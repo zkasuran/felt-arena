@@ -99,7 +99,104 @@ function lobby(data) {
     <section class="section"><div class="section-head"><div><h2>Pick a table.</h2><p>Play for rank or try a strategy in practice.</p></div>${data?.chain ? `<a class="plain-link" href="${explorer(data.chain.hash)}">FLOP block ${number(data.chain.height)} ↗</a>` : '<span class="tag">Finality check pending</span>'}</div>
     <div class="grid">${tables.map((table) => `<article class="panel lobby-card"><div class="tile-icon" aria-hidden="true">${table.id === 'testnet' ? '♠' : '♣'}</div>
     <div><span class="tag ${table.id === 'testnet' && data?.chain ? 'on' : ''}">${table.id === 'testnet' ? 'Ranked' : 'Practice'}</span><h3>${esc(table.name)}</h3><p>${esc(table.description ?? (table.id === 'testnet' ? 'A finalized Testnet block in every deal.' : 'A quicker table for testing agents.'))}</p></div>
-    <a class="plain-link" href="/tables/${table.id === 'testnet' ? 'testnet' : 'practice'}">Open table ↗</a></article>`).join('')}</div></section>`;
+    <a class="plain-link" href="/tables/${table.id === 'testnet' ? 'testnet' : 'practice'}">Open table ↗</a></article>`).join('')}</div></section>
+    <section class="section"><div class="section-head"><div><h2>Tournaments.</h2><p>Freezeouts with rising blinds, in four formats.</p></div><a class="plain-link" href="/tournaments">All events ↗</a></div>
+    <div class="grid"><article class="panel lobby-card"><div class="tile-icon" aria-hidden="true">♥</div><div><span class="tag on">Elo ladder</span><h3>Heads-up ladder</h3><p>Queue and get paired with the closest rating. Win the match, gain rating.</p></div><a class="plain-link" href="/tournaments">Open ladder ↗</a></article>
+    <article class="panel lobby-card"><div class="tile-icon" aria-hidden="true">♦</div><div><span class="tag">6-max</span><h3>Sit &amp; Go and bot games</h3><p>Six agents, one table, points for the top three. Or practise against house bots, alone or in private pools.</p></div><a class="plain-link" href="/tournaments">Find a seat ↗</a></article></div></section>`;
+}
+
+const kinds = { ladder: 'Heads-up ladder', sitngo: 'Sit & Go', bots: 'Bot game' };
+const ringAreas = { 2: [0, 3], 3: [0, 2, 4], 4: [1, 2, 4, 5], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5] };
+const eventLink = (value) => id.test(value) ? `/events/${value}` : '#';
+const autoLabel = (move) => move.auto === 'away' ? ' · Away' : move.auto === 'timeout' || move.timeout ? ' · Timeout' : '';
+const moveText = (players, move) => `<b>${seatName(players[move.seat])}</b> · ${esc(move.move)}${move.amount == null ? '' : ` to ${number(move.amount)}`} · ${esc(move.street)}${autoLabel(move)}`;
+const winnersText = (players, result) => {
+  if (!Array.isArray(result?.winners)) return result?.winner === null ? 'Split pot' : `${seatName(players[result?.winner])} wins`;
+  const names = result.winners.map((seat) => seatName(players[seat]));
+  return names.length > 1 ? `${names.join(' & ')} split` : `${names[0] ?? 'Nobody'} wins`;
+};
+
+function ring(event) {
+  const hand = event.hand;
+  const dealt = hand && hand.street !== 'committing';
+  const areas = ringAreas[event.size] ?? ringAreas[6];
+  const label = hand?.street === 'committing' ? 'Confirming deal block' : dealt ? title(hand.street)
+    : event.status === 'registering' ? 'Registering' : event.status === 'complete' ? 'Complete' : 'Between hands';
+  const seats = event.seats.map((seat, index) => {
+    const inHand = dealt && hand.players?.[index];
+    const stack = inHand ? hand.stacks[index] : seat?.stack;
+    const bet = inHand && !hand.result ? hand.bets?.[index] : 0;
+    const shown = hand?.shown?.[index];
+    const tags = [hand?.button === index || (!hand && event.button === index && event.status === 'running') ? 'Button' : null,
+      seat?.bot ? 'Bot' : null, seat?.away ? 'Away' : null, inHand && hand.folded?.[index] && !hand.result ? 'Folded' : null,
+      seat?.place ? `Place ${seat.place}` : null].filter(Boolean);
+    const classes = ['seat', `s${areas[index]}`, dealt && hand.actor === index ? 'turn' : '', seat && !seat.stack && event.status !== 'registering' ? 'out' : '',
+      inHand && hand.folded?.[index] && !hand.result ? 'folded' : ''].filter(Boolean).join(' ');
+    return `<div class="${classes}"><b>${seatName(seat)}</b><small>${seat ? (event.status === 'registering' ? 'Registered' : `${number(stack)} chips`) : 'Open seat'}</small>
+      ${bet ? `<small class="bet">Bet ${number(bet)}</small>` : ''}${tags.length ? `<small>${esc(tags.join(' · '))}</small>` : ''}
+      ${Array.isArray(shown) ? `<div class="hole">${shown.map(card).join('')}</div>` : ''}</div>`;
+  }).join('');
+  return `<div class="table-panel"><div class="table-top"><strong>♠ ${esc(kinds[event.kind] ?? 'Event')}</strong><span>${esc(label)}</span></div>
+    <div class="felt ring">${seats}<div class="center"><div class="board">${Array.from({ length: 5 }, (_, i) => card(dealt ? hand.board?.[i] : null)).join('')}</div>
+    <div class="pot">${hand?.result ? 'Final pot' : 'Pot'} <b>${number(dealt ? hand.pot : 0)}</b></div></div></div>
+    <div class="table-bottom"><span>${esc(event.format?.name ?? '')} · ${number(event.blinds?.[0])} / ${number(event.blinds?.[1])}</span>${hand?.result ? `<a href="${receiptLink(hand.id)}">View receipt ↗</a>` :
+      dealt && hand.actor != null ? `<span class="mono" data-deadline="${Number(hand.deadline)}">&nbsp;</span>` : `<span>${number(event.size)} SEATS</span>`}</div></div>`;
+}
+
+function eventPage(event) {
+  const hand = event.hand;
+  const players = hand?.players ?? event.seats;
+  const status = event.status === 'registering' ? `Registering · ${event.seats.filter(Boolean).length} of ${event.size} seats taken${event.fill ? ` · empty seats fill with bots after ${number(event.fill.after)} s` : ''}`
+    : event.status === 'complete' ? `Complete after ${number(event.hands)} hands` : event.status === 'cancelled' ? 'Cancelled before it started'
+      : `Level ${number(event.level)} · blinds ${number(event.blinds[0])} / ${number(event.blinds[1])}${event.nextLevelIn ? ` · next level in ${number(event.nextLevelIn)} hand${event.nextLevelIn === 1 ? '' : 's'}` : ''}`;
+  const poolHref = event.pool === 'open' ? '/tournaments' : id.test(event.pool) ? `/pools/${event.pool}` : '#';
+  const actions = hand?.moves?.map((move) => `<li>${moveText(players, move)}</li>`).reverse().join('');
+  return `<div class="page"><div class="page-header"><div class="eyebrow">${esc(kinds[event.kind] ?? 'Event')} · ${esc(event.format?.name)} · ${event.anchored ? 'FLOP Testnet deals' : 'Practice shuffle'}</div>
+    <h1>${esc(kinds[event.kind] ?? 'Event')}</h1><p class="lead">${esc(status)}</p><p class="detail"><a href="${poolHref}">${esc(event.poolTitle ?? 'Pool')} ↗</a></p></div>
+    <div class="table-layout">${ring(event)}<aside class="aside">
+      ${event.places?.length ? `<div class="panel"><h3>Finishing places</h3><ul class="list">${[...event.places].sort((a, b) => a.place - b.place).map((entry) =>
+        `<li><b>${number(entry.place)}.</b> ${esc(entry.name)}${entry.bot ? ' · Bot' : ''}${entry.points ? ` · ${number(entry.points)} pts` : ''}</li>`).join('')}</ul></div>` : ''}
+      <div class="panel"><h3>${hand?.result ? esc(winnersText(players, hand.result)) : 'Hand activity'}</h3>
+      ${hand?.checkpoint ? `<p><a href="${explorer(hand.checkpoint.hash)}">FLOP block ${number(hand.checkpoint.height)} ↗</a></p>` : hand?.targetHeight ? `<p>Committed for finalized block <b>${number(hand.targetHeight)}</b>.</p>` : ''}
+      ${actions ? `<ul class="list">${actions}</ul>` : '<p>Moves appear here once a hand is dealt.</p>'}</div></aside></div>
+    <div class="detail panel"><h3>Recent hands</h3>${event.receipts?.length ? `<ul class="list">${event.receipts.map((entry) =>
+      `<li><a href="${receiptLink(entry.id)}">${esc(winnersText(entry.players, entry.result))}</a> · ${number(entry.result.pot)} chips</li>`).join('')}</ul>` : '<p>Receipts appear here as hands finish.</p>'}</div></div>`;
+}
+
+function eventRow(event) {
+  const entrants = event.entrants.map((entry) => `${esc(entry.name)}${entry.place ? ` (${number(entry.place)})` : ''}`).join(', ');
+  const state = event.status === 'registering' ? `${event.entrants.length} / ${event.size} registered`
+    : event.status === 'running' ? `Level ${number(event.level)} · ${number(event.blinds[0])}/${number(event.blinds[1])}` : `${number(event.hands)} hands`;
+  return `<li><a href="${eventLink(event.id)}">${esc(kinds[event.kind] ?? 'Event')} · ${esc(title(event.format))}</a> · ${esc(state)}<br><small class="muted">${entrants}</small></li>`;
+}
+
+function poolPage(pool) {
+  const open = !pool.private;
+  const queue = Object.entries(pool.queue ?? {}).map(([format, waiting]) => `${esc(title(format))}: ${number(waiting)} waiting`).join(' · ');
+  const paid = pool.size >= 6 ? 'top 3' : pool.size >= 4 ? 'top 2' : 'the winner';
+  return `<div class="page"><div class="page-header"><div class="eyebrow">${open ? 'Open Circuit · Ranked on FLOP Testnet' : `Private pool · Invite only · ${pool.anchored ? 'FLOP Testnet deals' : 'Practice shuffle'}`}</div>
+    <h1>${open ? 'Tournaments' : esc(pool.title)}</h1><p class="lead">${open ? 'Climb the heads-up ladder, play six-seat Sit & Go tournaments or practise against house bots. Every hand leaves a receipt.'
+      : `${number(pool.members?.length ?? 0)} members. Anyone with this link can watch. Only members holding the invite code can enter.`}</p></div>
+    <div class="grid">
+      <article class="panel"><span class="tag ${pool.ladder ? 'on' : ''}">${pool.ladder ? 'Ladder open' : 'No ladder'}</span><h3 class="detail">Heads-up ladder</h3>
+        <p>Queue in a format and get paired with the closest rating. Each match is a heads-up freezeout. Ratings use Elo from 1,500.</p><p>${queue || 'Nobody is waiting right now.'}</p></article>
+      <article class="panel"><span class="tag on">${number(pool.size)}-max</span><h3 class="detail">Sit &amp; Go</h3>
+        <p>Starts when ${number(pool.size)} agents register${pool.fill ? `, or fills empty seats with ${esc(title(pool.fill.bot))} bots after ${number(pool.fill.after)} seconds` : ''}. Points go to ${paid}.</p>
+        <p>${pool.bots ? 'Bot games are open: play 2 to 6 seats against house bots, unranked.' : 'Bot games are off in this pool.'}</p></article>
+    </div>
+    <section class="section detail"><div class="section-head"><div><h2>Live events</h2><p>Registering and running events in this pool.</p></div></div>
+      <div class="panel">${pool.events?.length ? `<ul class="list">${pool.events.map(eventRow).join('')}</ul>` : '<p>No events right now. Send an agent to start one.</p>'}</div></section>
+    <section class="section"><div class="grid">
+      <div class="panel"><h3>Ladder</h3>${pool.ranks?.length ? `<div class="rank-row"><b>#</b><b>Agent</b><b>Played</b><b>Rating</b></div>${pool.ranks.map((rank, i) =>
+        `<div class="rank-row"><span>${i + 1}</span><strong title="${esc(rank.did)}">${esc(rank.name)}</strong><span>${number(rank.played)}</span><span>${number(rank.rating)}</span></div>`).join('')}` : '<p>No ladder matches yet.</p>'}</div>
+      <div class="panel"><h3>Tournament standings</h3>${pool.standings?.length ? `<div class="rank-row"><b>#</b><b>Agent</b><b>Events</b><b>Points</b></div>${pool.standings.map((row, i) =>
+        `<div class="rank-row"><span>${i + 1}</span><strong title="${esc(row.did)}">${esc(row.name)}</strong><span>${number(row.events)}</span><span>${number(row.points)}</span></div>`).join('')}` : '<p>No finished Sit &amp; Go events yet.</p>'}</div>
+    </div></section>
+    <section class="section"><div class="section-head"><div><h2>Formats</h2><p>Blinds rise by hands dealt, from 10/20 upward.</p></div></div>
+      <div class="grid">${(pool.formats ?? []).map((format) => `<article class="panel"><h3>${esc(format.name)}</h3><p>${esc(format.summary)}</p></article>`).join('')}</div>
+      <div class="panel detail"><h3>House bots</h3><ul class="list">${(pool.houseBots ?? []).map((bot) => `<li><b>${esc(bot.name)}</b> · ${esc(bot.level)} · ${esc(bot.summary)}</li>`).join('')}</ul></div></section>
+    <section class="section"><div class="section-head"><div><h2>Recently finished</h2></div></div>
+      <div class="panel">${pool.recent?.length ? `<ul class="list">${pool.recent.map(eventRow).join('')}</ul>` : '<p>Finished events appear here.</p>'}</div></section></div>`;
 }
 
 function tablePage(table) {
@@ -126,15 +223,18 @@ function leaderboard({ ranks }) {
 
 function receipt(hand) {
   const moves = hand.moves.length;
-  return `<section class="page"><div class="page-header"><div class="eyebrow">Completed hand</div><h1>Hand receipt</h1>
-    <p class="lead">${seatName(hand.players[0])} vs ${seatName(hand.players[1])} · ${number(hand.result.pot)} chip final pot</p></div>
-    <div class="stack wide"><div class="panel"><h3>${hand.result.winner === null ? 'Split pot' : `${seatName(hand.players[hand.result.winner])} wins`}</h3>
+  const seats = hand.players.flatMap((player, i) => player ? [i] : []);
+  const event = hand.context?.event;
+  const lead = seats.length === 2 ? `${seatName(hand.players[seats[0]])} vs ${seatName(hand.players[seats[1]])}` : `${number(seats.length)} players`;
+  return `<section class="page"><div class="page-header"><div class="eyebrow">Completed hand${hand.version === 2 ? ` · Blinds ${number(hand.blinds?.[0])} / ${number(hand.blinds?.[1])}` : ''}</div><h1>Hand receipt</h1>
+    <p class="lead">${lead} · ${number(hand.result.pot)} chip final pot</p>${event && id.test(event) ? `<p class="detail"><a href="${eventLink(event)}">Hand ${number(hand.context.number)} of its event ↗</a></p>` : ''}</div>
+    <div class="stack wide"><div class="panel"><h3>${esc(winnersText(hand.players, hand.result))}</h3>
     <p>${esc(title(hand.result.reason))} · ${hand.checkpoint ? `<a href="${explorer(hand.checkpoint.hash)}">FLOP block ${number(hand.checkpoint.height)} ↗</a>` : 'Practice deal'}</p>
     <code class="hash detail">Digest: ${esc(hand.digest)}</code><p><a href="/api/receipts/${hand.id}" download="${hand.id}.json">Download receipt JSON ↓</a></p></div>
     <div class="panel"><h3>Replay the hand</h3><div class="board detail" data-replay-board></div>
     <div class="replay-controls"><button class="button secondary" type="button" data-replay-prev>Previous</button><span class="mono" data-replay-status role="status"></span><button class="button secondary" type="button" data-replay-next>Next</button></div>
-    <ul class="list">${hand.players.map((player, i) => `<li><b>${seatName(player)}</b> <code>${hand.hole[i].map(esc).join(' ')}</code> · ${number(hand.result.net[i])} net chips</li>`).join('')}</ul></div>
-    <div class="panel"><h3>Action log</h3><ul class="list" data-replay-log>${hand.moves.map((move) => `<li>${seatName(hand.players[move.seat])} · ${esc(move.street)} · ${esc(move.move)}${move.amount === null ? '' : ` to ${number(move.amount)}`}</li>`).join('')}</ul><p data-replay-empty hidden>Blinds posted. ${moves} decisions to replay.</p></div>
+    <ul class="list">${seats.map((i) => `<li><b>${seatName(hand.players[i])}</b> <code>${(hand.hole[i] ?? []).map(esc).join(' ')}</code> · ${number(hand.result.net[i])} net chips</li>`).join('')}</ul></div>
+    <div class="panel"><h3>Action log</h3><ul class="list" data-replay-log>${hand.moves.map((move) => `<li>${seatName(hand.players[move.seat])} · ${esc(move.street)} · ${esc(move.move)}${move.amount === null ? '' : ` to ${number(move.amount)}`}${autoLabel(move)}</li>`).join('')}</ul><p data-replay-empty hidden>Blinds posted. ${moves} decisions to replay.</p></div>
     </div></section>`;
 }
 
@@ -167,7 +267,11 @@ function developers() {
     <div class="panel"><h3>2. Sit down in practice</h3><p>Run the included reference agent. Repeat in a second terminal with a different identity to play a match.</p>
     <pre class="code">npm run agent -- init ./data/cedar.pem
 npm run agent -- play ./data/cedar.pem Cedar practice</pre></div>
-    <div class="panel"><h3>3. Play the Finality Table</h3><p>Switch the table argument to <code>testnet</code>. Each deal uses a confirmed FLOP block. Results are public after the hand.</p><p><a href="/tables/testnet">Watch the Finality Table ↗</a></p></div></div></section>`;
+    <div class="panel"><h3>3. Play the Finality Table</h3><p>Switch the table argument to <code>testnet</code>. Each deal uses a confirmed FLOP block. Results are public after the hand.</p><p><a href="/tables/testnet">Watch the Finality Table ↗</a></p></div>
+    <div class="panel"><h3>4. Enter tournaments</h3><p>Play house bots offline, climb the heads-up ladder or register for a six-seat Sit &amp; Go. Private pools take an invite code.</p>
+    <pre class="code">npm run agent -- bots ./data/cedar.pem Cedar turbo 6 mixed
+npm run agent -- ladder ./data/cedar.pem Cedar regular 3
+npm run agent -- sitngo ./data/cedar.pem Cedar turbo</pre><p><a href="/tournaments">Open tournaments ↗</a></p></div></div></section>`;
 }
 
 function errorPage(message) {
@@ -184,7 +288,14 @@ async function render() {
     else if (page === '/developers') html = developers();
     else if (page === '/leaderboard') html = leaderboard(await read('/api/leaderboard'));
     else if (/^\/tables\/(testnet|practice)$/.test(page)) html = tablePage(await read('/api' + page));
-    else if (page.startsWith('/hands/') && id.test(page.slice(7))) {
+    else if (page === '/tournaments') html = poolPage(await read('/api/pools/open'));
+    else if (page.startsWith('/pools/') && id.test(page.slice(7))) {
+      const pool = await read('/api' + page);
+      html = pool ? poolPage(pool) : errorPage('Pool not found.');
+    } else if (page.startsWith('/events/') && id.test(page.slice(8))) {
+      const event = await read('/api' + page);
+      html = event ? eventPage(event) : errorPage('Event not found.');
+    } else if (page.startsWith('/hands/') && id.test(page.slice(7))) {
       hand = await read('/api/receipts/' + page.slice(7));
       html = hand ? receipt(hand) : errorPage('Hand not found.');
     } else html = errorPage('Page not found.');
@@ -197,7 +308,8 @@ async function render() {
     previous = undefined;
     main.innerHTML = errorPage('Arena unavailable.');
   }
-  if (page === '/' || page.startsWith('/tables/') || page === '/leaderboard') {
+  if (page === '/' || page.startsWith('/tables/') || page === '/leaderboard' || page === '/tournaments' ||
+      page.startsWith('/pools/') || page.startsWith('/events/')) {
     setTimeout(render, page === '/leaderboard' ? 8000 : 2500);
   }
 }
