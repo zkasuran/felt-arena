@@ -1,0 +1,6 @@
+data/
+*.pem
+*.sqlite*
+.env
+node_modules/
+CONTENT-*.html

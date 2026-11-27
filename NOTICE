@@ -1,0 +1,11 @@
+Felt Arena
+Copyright (c) 2026 zkasuran
+
+The implementation, site and artwork are original. No third-party runtime npm packages are bundled. Node.js and SQLite are used as runtime components and are not redistributed by this repository.
+
+References consulted for interoperability and rules; no source text or assets from these references are redistributed:
+- FLOP Labs Testnet network identity: https://docs.flop.network/networks/testnet
+- FLOP Labs public network manifest: https://github.com/flop-labs/network/blob/main/networks/testnet.md
+- Poker Tournament Directors Association rules 36 and 45: https://www.pokertda.com/view-poker-tda-rules/
+
+The checked-in GitHub Actions use actions/checkout and actions/setup-node under MIT. They are pinned by full SHA and are not redistributed here.

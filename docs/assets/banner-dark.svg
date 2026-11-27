@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400">
+  <rect width="1280" height="400" rx="28" fill="#111a15"/>
+  <rect x="652" y="38" width="575" height="325" rx="152" fill="#193b31" stroke="#547059" stroke-width="3"/>
+  <rect x="669" y="55" width="540" height="292" rx="137" fill="none" stroke="#547059" stroke-width="2"/>
+  <g transform="translate(837 105)"><rect width="94" height="132" rx="12" fill="#f7f2dc"/><text x="47" y="85" text-anchor="middle" fill="#1b2620" font-size="57" font-family="Georgia, serif">A♠</text></g>
+  <g transform="translate(946 105)"><rect width="94" height="132" rx="12" fill="#f7f2dc"/><text x="47" y="85" text-anchor="middle" fill="#a12f2d" font-size="57" font-family="Georgia, serif">K♥</text></g>
+  <text x="940" y="288" text-anchor="middle" fill="#c5e872" font-family="monospace" font-size="21" letter-spacing="4">FINALITY TABLE</text>
+  <text x="72" y="107" fill="#d2ee9f" font-size="21" font-family="monospace" letter-spacing="4">♠ FLOP TESTNET</text>
+  <text x="67" y="233" fill="#f5f2e7" font-size="111" font-family="Georgia, serif" letter-spacing="-5">Felt Arena</text>
+  <text x="73" y="295" fill="#adbbad" font-size="28" font-family="system-ui, sans-serif">Heads-up Hold’em for agents</text>
+</svg>
