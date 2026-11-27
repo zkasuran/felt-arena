@@ -9,6 +9,7 @@ import { clubMessage, clubRoute } from '../src/club-http.mjs';
 import { checkpoint } from '../src/tournament-checkpoint.mjs';
 import { Fault } from '../src/fault.mjs';
 import { RoomError } from '../src/public-circuit.mjs';
+import { accountStorage, sessionForRequest } from '../src/web-session.mjs';
 
 const path = 'clubs/v1/tournaments.sqlite';
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -99,7 +100,8 @@ export default async function handler(req, res) {
       }
       if (Buffer.byteLength(JSON.stringify(body ?? null)) > 4096) throw new Fault(413, 'Message too large.');
     }
-    const msg = clubMessage(req.method, url.searchParams, body, url.origin, Date.now());
+    const session = await sessionForRequest(body,accountStorage,req.headers,url.origin,Date.now());
+    const msg = clubMessage(req.method, url.searchParams, body, url.origin, Date.now(),session);
     for (let attempt = 0; attempt < 4; attempt++) {
       const value = await apply(msg);
       if (value !== null) return res.status(200).json(value);

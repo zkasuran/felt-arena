@@ -2,10 +2,10 @@
 import { authenticate } from './circuit-api.mjs';
 import { Fault } from './fault.mjs';
 
-export function clubMessage(method, query, body, origin, now) {
+export function clubMessage(method, query, body, origin, now, session = null) {
   if (method === 'GET') return { path: query.get('path') ?? '/api/pools/open', method: 'GET', did: null };
   if (method !== 'POST') throw new Fault(405, 'Use GET or signed POST.');
-  const signed = authenticate(body, origin, now);
+  const signed = authenticate(body, origin, now, session);
   if (
     signed.command !== 'club' ||
     !['GET', 'POST'].includes(signed.data.method) ||

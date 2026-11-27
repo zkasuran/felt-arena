@@ -17,7 +17,7 @@ const ranks = (rows, key) =>
 const ringPositions = { 2: [0, 3], 3: [0, 2, 4], 4: [1, 2, 4, 5], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5] };
 const clubShare = '<button class="btnlink" data-share>Copy link</button>';
 
-export function clubViews({ api, card, name, getIdentity, flash, refresh, dialog }) {
+export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh, dialog }) {
   let pool,
     event,
     receipt,
@@ -133,6 +133,7 @@ export function clubViews({ api, card, name, getIdentity, flash, refresh, dialog
     return poolPage();
   }
   function form(op) {
+    const owner=seatId();
     const body = document.querySelector('#entry-body');
     const format = pool.formats.map((f) => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('');
     const captions = {
@@ -153,10 +154,12 @@ export function clubViews({ api, card, name, getIdentity, flash, refresh, dialog
       try {
         const input = Object.fromEntries(new FormData(f));
         await getIdentity(input.name);
+        if(seatId()!==owner) throw Error('The active account changed. Reopen registration.');
         if (input.size) input.size = Number(input.size);
         const path =
           op === 'create' ? '/api/pools' : op === 'join' ? '/api/pools/join' : pathFor(pool.id) + '/' + op;
         const result = await call(path, 'POST', input);
+        if (seatId()!==owner || !dialog.open || !f.isConnected) return;
         dialog.close();
         if (result.code) {
           showCode(result.code, result.pool.id);
@@ -188,8 +191,9 @@ export function clubViews({ api, card, name, getIdentity, flash, refresh, dialog
       return refresh();
     }
     if (op === 'rotate') {
+      const owner=seatId(),poolId=pool.id;
       const value = await call(pathFor(pool.id) + '/code', 'POST', {});
-      showCode(value.code, pool.id);
+      if (seatId()===owner && pool.id===poolId) showCode(value.code, poolId);
       return;
     }
     if (op === 'unqueue') {

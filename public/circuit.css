@@ -1030,6 +1030,10 @@ dialog label {
   font: 700 10px var(--mono);
 }
 .sync-status { color: var(--ink); background: var(--panel); border-left: 3px solid var(--grape); padding: 8px 14px; font-size: 13px; }
+.login-options { display: grid; gap: 10px; margin-top: 20px; }
+.login-status:not(:empty) { border-left: 3px solid var(--grape); padding: 6px 10px; }
+#profile { color: var(--night); background: var(--acid); border-color: var(--acid); }
+#entry { max-height: 88dvh; overflow-y: auto; }
 main[aria-busy='true'] { cursor: progress; }
 @media (prefers-reduced-motion: no-preference) { dialog[open] { animation: enter .16s ease-out; } }
 @media (prefers-reduced-motion: no-preference) {

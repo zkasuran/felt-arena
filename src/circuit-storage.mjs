@@ -2,8 +2,7 @@
 import { BlobPreconditionFailedError, get, put } from '@vercel/blob';
 import { initial, RoomError } from './public-circuit.mjs';
 
-const path = 'tournaments/v2/circuit.json';
-export const cloudStorage = {
+export function blobStorage(path, empty) { return {
   async read() {
     const result = await get(path, {
       access: 'private',
@@ -13,7 +12,7 @@ export const cloudStorage = {
       headers: { 'Accept-Encoding': 'identity' },
       abortSignal: AbortSignal.timeout(6000),
     });
-    if (!result) return { version: null, state: initial() };
+    if (!result) return { version: null, state: empty() };
     if (result.statusCode !== 200 || !result.stream) throw new Error('Tournament store unavailable');
     return { version: result.blob.etag, state: await new Response(result.stream).json() };
   },
@@ -37,27 +36,29 @@ export const cloudStorage = {
       throw error;
     }
   },
-};
+}; }
 
-export function sqliteStorage(db) {
+export const cloudStorage = blobStorage('tournaments/v2/circuit.json',initial);
+
+export function sqliteStorage(db, id = 1, empty = initial) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS circuit_state (id INTEGER PRIMARY KEY, revision INTEGER, body TEXT NOT NULL)',
   );
   return {
     read() {
-      const row = db.prepare('SELECT revision, body FROM circuit_state WHERE id = 1').get();
+      const row = db.prepare('SELECT revision, body FROM circuit_state WHERE id = ?').get(id);
       return row
         ? { version: row.revision, state: JSON.parse(row.body) }
-        : { version: null, state: initial() };
+        : { version: null, state: empty() };
     },
     write(version, state) {
       const body = JSON.stringify(state);
       const result =
         version === null
-          ? db.prepare('INSERT OR IGNORE INTO circuit_state VALUES (1,1,?)').run(body)
+          ? db.prepare('INSERT OR IGNORE INTO circuit_state VALUES (?,1,?)').run(id,body)
           : db
-              .prepare('UPDATE circuit_state SET revision=revision+1,body=? WHERE id=1 AND revision=?')
-              .run(body, version);
+              .prepare('UPDATE circuit_state SET revision=revision+1,body=? WHERE id=? AND revision=?')
+              .run(body, id, version);
       return result.changes === 1;
     },
   };

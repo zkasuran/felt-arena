@@ -14,6 +14,8 @@ import { circuitRequest } from './circuit-api.mjs';
 import { sqliteStorage } from './circuit-storage.mjs';
 import { RoomError } from './public-circuit.mjs';
 import { clubMessage, clubRoute } from './club-http.mjs';
+import { loginRequest } from './login.mjs';
+import { emptyAccounts, sessionForRequest } from './web-session.mjs';
 
 const presets = {
   testnet: { id: 'testnet', name: 'Finality Table', description: 'Ranked heads-up play with a FLOP Testnet block in every deal.' },
@@ -31,12 +33,12 @@ const staticFiles = new Map([
   ['/theme.js', ['text/javascript; charset=utf-8', file('../public/theme.js')]],
   ['/skill.md', ['text/plain; charset=utf-8', file('../public/skill.md')]],
   ['/signature.json', ['application/json; charset=utf-8', file('../SIGNATURE.json')]],
-  ...['circuit-ui.mjs','club-ui.mjs','seat-key.mjs','circuit.css','circuit-icon.svg','circuit-guide.md'].map((name) =>
+  ...['circuit-ui.mjs','club-ui.mjs','seat-key.mjs','login-ui.mjs','sign-login.mjs','circuit.css','circuit-icon.svg','circuit-guide.md'].map((name) =>
     ['/'+name, [name.endsWith('.mjs') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/plain', file('../public/'+name)]]),
 ]);
 const html = file('../public/index.html');
 const classicHtml = file('../public/classic.html');
-const classicPage = /^\/(?:tables\/(?:testnet|practice)|leaderboard|developers|tournaments)$/;
+const classicPage = /^\/(?:tables\/(?:testnet|practice)|leaderboard|developers)$/;
 const uuidPage = /^\/(?:hands|events|pools)\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 async function jsonBody(request) {
@@ -62,6 +64,7 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const db = new Store(path);
   const publicStorage = sqliteStorage(db.db);
+  const accounts = sqliteStorage(db.db,2,emptyAccounts);
   const tables = Object.fromEntries(Object.keys(presets).map((id) => [id, db.load(id) ?? blankTable()]));
   const circuit = createCircuit({ db, clock, random, botDelay });
   const challenges = new Map();
@@ -150,7 +153,7 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
 
   function limit(request, pathname) {
     const now = clock();
-    const path = pathname === '/api/auth/challenge' || pathname === '/api/auth/answer' ? 'auth' : 'api';
+    const path = pathname === '/api/login' || pathname === '/api/auth/challenge' || pathname === '/api/auth/answer' ? 'auth' : 'api';
     const key = `${request.socket.remoteAddress}:${path}`;
     if (limits.size > 4096) {
       for (const [id, bucket] of limits) if (bucket.until <= now) limits.delete(id);
@@ -258,18 +261,27 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
       if (request.headers['content-length'] > maxBody) throw new Fault(413, 'Request body exceeds 4096 bytes');
       if (!request.url?.startsWith('/') || request.url.length > 2048) throw new Fault(400, 'Invalid request path');
       const pathname = new URL(request.url, 'http://arena.invalid').pathname;
+      if (pathname === '/api/login') {
+        limit(request,pathname);
+        const body = request.method === 'POST' ? await jsonBody(request) : null;
+        const { value, cookies } = await loginRequest({ storage:accounts,headers:request.headers,origin:audience,method:request.method,body,clock });
+        if (cookies) response.setHeader('Set-Cookie',cookies);
+        return json(response,value);
+      }
       if (pathname === '/api/clubs') {
         limit(request, pathname);
         const params = new URL(request.url, audience).searchParams;
         const body = request.method === 'POST' ? await jsonBody(request) : null;
-        const msg = clubMessage(request.method,params,body,audience,clock());
+        const session = await sessionForRequest(body,accounts,request.headers,audience,clock());
+        const msg = clubMessage(request.method,params,body,audience,clock(),session);
         return json(response,await clubRoute(db,circuit,msg,fresh(chain,clock())?chain:null,clock()));
       }
       if (pathname === '/api/circuit') {
         limit(request, pathname);
         const params = new URL(request.url, audience).searchParams;
         const body = request.method === 'POST' ? await jsonBody(request) : undefined;
-        return json(response, await circuitRequest({ storage: publicStorage, origin: audience, method: request.method, query: params, body }));
+        const session = await sessionForRequest(body,accounts,request.headers,audience,clock());
+        return json(response, await circuitRequest({ storage: publicStorage, origin: audience, method: request.method, query: params, body,session,clock }));
       }
       if (pathname.startsWith('/api/')) return await api(request, response, pathname);
       if (request.method !== 'GET' && request.method !== 'HEAD') throw new Fault(405, 'Method not allowed');
@@ -278,8 +290,8 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
         response.writeHead(200, { 'Content-Type': asset[0], 'Cache-Control': 'no-cache' });
         return response.end(asset[1]);
       }
-      const classic = classicPage.test(pathname) || uuidPage.test(pathname);
-      const route = classic || /^\/(?:ladder|six-max|standings|history|agents)?$/.test(pathname) || (pathname.startsWith('/t/') && idPattern.test(pathname.slice(3)));
+      const classic = classicPage.test(pathname) || (pathname.startsWith('/hands/') && uuidPage.test(pathname));
+      const route = classic || uuidPage.test(pathname) || /^\/(?:ladder|six-max|standings|history|agents|tournaments)?$/.test(pathname) || (pathname.startsWith('/t/') && idPattern.test(pathname.slice(3)));
       response.writeHead(route ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return response.end(classic ? classicHtml : html);
     } catch (error) {

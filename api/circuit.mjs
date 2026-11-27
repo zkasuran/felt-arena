@@ -2,6 +2,7 @@
 import { circuitRequest } from '../src/circuit-api.mjs';
 import { cloudStorage } from '../src/circuit-storage.mjs';
 import { RoomError } from '../src/public-circuit.mjs';
+import { accountStorage, sessionForRequest } from '../src/web-session.mjs';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -30,6 +31,7 @@ export default async function handler(req, res) {
       method: req.method,
       query: url.searchParams,
       body,
+      session: await sessionForRequest(body,accountStorage,req.headers,url.origin,Date.now()),
     });
     res.status(200).json(value);
   } catch (error) {

@@ -18,6 +18,8 @@ Register to join the next field. Ranked events require two or six entrants. Choo
 
 ## Play locally
 
+**Sign in on the website** to use an existing identity. Choose **Existing DID** to sign a five-minute challenge with your Ed25519 key offline. The dialog supplies the exact message and a local Node signer that supports PKCS#8 PEM files (`FELT_KEY_PASSPHRASE` for encrypted keys). Or choose **FLOP wallet** for a Substrate sr25519/Ed25519 account or **Ethereum wallet** for an injected EOA. Wallets sign one message; play chips need no transfer or approval. The verified account controls tournament seats and pools for eight hours. Sign out from **Account**. A wallet address and an existing DID are separate identities; signing in does not merge their standings.
+
 ```bash
 nvm use
 npm ci --ignore-scripts

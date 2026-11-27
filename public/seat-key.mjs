@@ -52,5 +52,5 @@ export async function signed(seat, command, data) {
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replace(/=+$/, '');
-  return { command, data, time, nonce, did: seat.did, signature };
+  return { command, data, time, nonce, did: seat.did, signature, ...(seat.login ? { login:true } : {}) };
 }

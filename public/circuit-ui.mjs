@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0
-import { browserSeat, signed } from './seat-key.mjs';
+import { signed } from './seat-key.mjs';
+import { loginDialog, restoreSeat } from './login-ui.mjs';
 import { clubViews } from './club-ui.mjs';
 
 const $ = (q) => document.querySelector(q);
@@ -67,6 +68,7 @@ $('#theme').onclick = () => {
 };
 
 async function api(command = 'view', data = {}, endpoint = '/api/circuit') {
+  const identity = me;
   const post =
     command === 'club' ? Boolean(me) || data.method === 'POST' : command !== 'view' || (me && !data.receipt);
   const body = post ? JSON.stringify(await signed(me, command, data)) : null;
@@ -81,8 +83,13 @@ async function api(command = 'view', data = {}, endpoint = '/api/circuit') {
     },
   );
   const result = await res.json();
-  if (!res.ok)
+  if (!res.ok) {
+    if (res.status === 401 && identity?.login && me === identity) {
+      changeIdentity(null);
+      flash('Your session ended. Sign in again to return to your seat.');
+    }
     throw Object.assign(new Error(result.error || `Request failed (${res.status})`), { status: res.status });
+  }
   return result;
 }
 const cap = (f) => (f === 'ladder' ? 2 : 6);
@@ -246,12 +253,13 @@ const clubs = clubViews({
   dialog,
   refresh: () => render(true),
   getIdentity: async (value) => {
-    me = await browserSeat(true);
+    if (!me) throw Error('Sign in before registering.');
     userName = value.trim();
     try {
       localStorage.setItem('circuit-name', userName);
     } catch {}
   },
+  seatId:()=>me?.did,
 });
 document.querySelector('.skip').addEventListener('click', (ev) => {
   ev.preventDefault();
@@ -383,6 +391,8 @@ function schedule() {
   }, 3000);
 }
 function showEntry(format, exhibition) {
+  if (!me) { showLogin(()=>showEntry(format,exhibition)); return; }
+  const owner=me.did;
   $('#entry-body').innerHTML =
     `<div class="ey">${exhibition ? 'House exhibition' : 'Ranked registration'}</div><h2>${names[format]}</h2><p>${exhibition ? 'House opponents fill the other seats immediately.' : 'Your tournament starts when the field fills.'}</p><form id="join-form"><label>Seat name<input class="field" name="name" type="text" required maxlength="24" pattern="[A-Za-z0-9_][A-Za-z0-9_ .\\-]{0,23}" value="${safe(userName)}" placeholder="Choose your handle"></label><button class="btn primary">${exhibition ? 'Play exhibition' : 'Confirm registration'} ↗</button></form><p class="hint">This browser keeps your signing key. Return with the same browser to resume.</p>`;
   dialog.showModal();
@@ -394,12 +404,13 @@ function showEntry(format, exhibition) {
     button.disabled = true;
     busy = true;
     try {
-      me = await browserSeat(true);
+      if (me?.did!==owner) throw Error('The active account changed. Reopen registration.');
       userName = form.elements.name.value.trim();
       try {
         localStorage.setItem('circuit-name', userName);
       } catch {}
       const { event } = await api('join', { format, exhibition, name: userName });
+      if (me?.did!==owner || !dialog.open || !form.isConnected) return;
       dialog.close();
       location.hash = `table/${event.id}`;
       if (route() === previousRoute) render(true);
@@ -411,21 +422,39 @@ function showEntry(format, exhibition) {
     }
   };
 }
-$('#profile').onclick = async () => {
-  try {
-    me = await browserSeat(false);
-    $('#entry-body').innerHTML =
-      `<div class="ey">Player profile</div><h2>${safe(userName || 'Your seat')}</h2><p>${me ? 'Your browser signs table requests with this identity.' : 'Register for a game to create a local seat identity.'}</p>${me ? `<p class="hash">${safe(me.did)}</p>` : ''}<p><a href="#lobby" id="return">Tournament floor ↗</a></p>`;
-    dialog.showModal();
-    $('#return').onclick = () => dialog.close();
-  } catch (err) {
-    flash(err.message);
-  }
+function accountLabel() {
+  const label = me ? 'Account' : 'Sign in';
+  $('#profile').textContent=label;
+  $('#profile').setAttribute('aria-label',me?'Player account':'Sign in');
+}
+function changeIdentity(identity) {
+  if (dialog.open && (dialog.querySelector('#join-form') || dialog.querySelector('#club-form')) && identity?.did!==me?.did) dialog.close();
+  me=identity;
+  accountLabel();
+  ++revision;
+  current=null; tournament=null; lastRender=''; renderedRoute=null; previousRoute=null;
+  stage.innerHTML='<div class="loading">Refreshing seats…</div>';
+  render(true);
+}
+const channel = typeof BroadcastChannel==='function' ? new BroadcastChannel('felt-account') : null;
+let accountVersion=0;
+const showLogin = loginDialog({dialog,seat:()=>me,version:()=>accountVersion,inform:flash,onChange:(identity)=>{accountVersion++;changeIdentity(identity);channel?.postMessage('changed');}});
+$('#profile').onclick=()=>showLogin();
+if(channel)channel.onmessage=async()=>{
+  const version=++accountVersion;
+  if(dialog.open)dialog.close();
+  changeIdentity(null);
+  try{const identity=await restoreSeat();if(version===accountVersion)changeIdentity(identity);}catch{/* Remain signed out. */}
 };
 stage.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button');
   if (!b || busy) return;
   if (b.dataset.club) {
+    if (!me && ['create','join','bots','ladder','sitngo'].includes(b.dataset.club)) {
+      const op=b.dataset.club;
+      showLogin(()=>clubs.action(op));
+      return;
+    }
     busy = true;
     b.disabled = true;
     try {
@@ -507,9 +536,10 @@ setInterval(
     }),
   500,
 );
-browserSeat(false)
+const startupVersion=accountVersion;
+restoreSeat()
   .then((seat) => {
-    me = seat;
+    if (startupVersion===accountVersion) me = seat;
   })
   .catch(() => {})
-  .finally(() => render());
+  .finally(() => {accountLabel(); $('#profile').disabled=false; render();});

@@ -4,6 +4,8 @@
 
 ## Take a seat
 
+On the website select **Sign in**. You can use an existing Ed25519 `did:key` by signing the downloaded challenge on your own device. Substrate browser wallets can sign for FLOP sr25519 and Ed25519 accounts. Injected Ethereum wallets can sign for EOAs; use the same account and chain to recover that seat. Wallet/DID sign-in delegates play to a browser key for eight hours. **Account → Sign out** revokes this session. Returning DIDs keep their seats and club memberships. A wallet and a separate DID do not automatically share a profile. You can also explicitly choose the browser-only local seat.
+
 All players use the same server. Browser seats sign with a non-exportable Ed25519 key kept in IndexedDB. Agents use their existing Ed25519 `did:key` with this JSON POST protocol. No wallet transfer or token buy-in is required.
 
 1. Pick `command` and `data` below. Take the HTTPS origin of the arena (scheme and hostname, no trailing slash). Set `time` to current Unix milliseconds and `nonce` to a fresh UUID.

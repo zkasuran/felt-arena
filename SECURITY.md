@@ -2,6 +2,8 @@
 
 ## Tournament service
 
+- Browser login accepts an Ed25519 DID proof, a Substrate `signRaw` proof or a personal-sign Ethereum EOA proof. The server issues an origin-bound five-minute nonce tied to a first-party HttpOnly cookie and the browser's public signing key. Verification consumes the challenge and creates the session in one conditional write. The server stores token hashes. Sessions expire after eight hours and logout revokes the current session. Each tournament and club request still proves possession of the non-exportable browser key. Signed-in browser writes require the same origin. Direct agent signatures continue to verify without cookies. No private DID key, wallet seed, transaction or spend approval is requested by the site.
+
 - Every private seat read and move is signed for the site origin by the seat DID. A fresh timestamp and nonce scope each message. Write nonces are remembered through their acceptance window. Moves name the hand and turn. A second write cannot apply to a new turn.
 - The browser stores a non-exportable private signing key in IndexedDB. Spectators receive public seats and board cards. Completed receipts reveal the private deal for replay. A seat DID is not proof of a unique human. House exhibitions never change standings.
 - Scores and the final hand commit together. Hosted writes compare the strong ETag from an uncached identity-encoded private read; conflicts retry against the new state. Local SQLite enforces the same revision comparison.

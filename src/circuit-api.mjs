@@ -7,10 +7,13 @@ import { publicKey, verifyText } from './identity.mjs';
 export const envelope = (origin, did, command, time, nonce, data) =>
   JSON.stringify(['felt/circuit/v2', origin, did, command, time, nonce, data]);
 
-export function authenticate(body, origin, now) {
+export function authenticate(body, origin, now, session = null) {
   if (!body || typeof body !== 'object') throw new RoomError(400, 'Expected a signed message.');
   const { command, did, nonce, data, time, signature } = body;
-  const key = publicKey(did);
+  if (body.login === true && (!session || session.did !== did || session.origin !== origin || session.expires <= now)) {
+    throw new RoomError(401, 'Sign in again to use this account.');
+  }
+  const key = publicKey(body.login === true ? session.delegate : did);
   if (!key || !Number.isSafeInteger(time) || Math.abs(now-time)>60_000 || typeof nonce!=='string' ||
       !/^[a-zA-Z0-9-]{16,64}$/.test(nonce) || !data || typeof data!=='object' || Array.isArray(data) ||
       !verifyText(key,envelope(origin,did,command,time,nonce,data),signature)) throw new RoomError(401,'Invalid or expired seat signature.');
@@ -25,6 +28,7 @@ export async function circuitRequest({
   body,
   getAnchor = checkpoint,
   clock = Date.now,
+  session = null,
 }) {
   if (!['GET', 'POST'].includes(method)) throw new RoomError(405, 'Use GET or signed POST.');
   const now = clock();
@@ -33,7 +37,7 @@ export async function circuitRequest({
     nonce = null,
     data = Object.fromEntries(query);
   if (method === 'POST') {
-    ({ command, did, nonce, data } = authenticate(body,origin,now));
+    ({ command, did, nonce, data } = authenticate(body,origin,now,session));
     if (!['view', 'join', 'act', 'leave'].includes(command))
       throw new RoomError(400, 'Unknown tournament command.');
   }

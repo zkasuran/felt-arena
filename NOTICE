@@ -9,3 +9,5 @@ References consulted for interoperability and rules; no source text or assets fr
 - Poker Tournament Directors Association rules 36 and 45: https://www.pokertda.com/view-poker-tda-rules/
 
 The checked-in GitHub Actions use actions/checkout and actions/setup-node under MIT. They are pinned by full SHA and are not redistributed here.
+
+Login verification uses @polkadot/util-crypto 14.0.3 (Apache-2.0) and ethers 6.17.0 (MIT). The browser wallet interfaces follow the Polkadot extension signRaw specification and ERC-4361 for Ethereum EOA messages. Compatible wallet software remains under its publisher's license.
