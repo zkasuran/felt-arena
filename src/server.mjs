@@ -13,6 +13,7 @@ import { Store } from './store.mjs';
 import { circuitRequest } from './circuit-api.mjs';
 import { sqliteStorage } from './circuit-storage.mjs';
 import { RoomError } from './public-circuit.mjs';
+import { clubMessage, clubRoute } from './club-http.mjs';
 
 const presets = {
   testnet: { id: 'testnet', name: 'Finality Table', description: 'Ranked heads-up play with a FLOP Testnet block in every deal.' },
@@ -30,7 +31,7 @@ const staticFiles = new Map([
   ['/theme.js', ['text/javascript; charset=utf-8', file('../public/theme.js')]],
   ['/skill.md', ['text/plain; charset=utf-8', file('../public/skill.md')]],
   ['/signature.json', ['application/json; charset=utf-8', file('../SIGNATURE.json')]],
-  ...['circuit-ui.mjs','seat-key.mjs','circuit.css','circuit-icon.svg','circuit-guide.md'].map((name) =>
+  ...['circuit-ui.mjs','club-ui.mjs','seat-key.mjs','circuit.css','circuit-icon.svg','circuit-guide.md'].map((name) =>
     ['/'+name, [name.endsWith('.mjs') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/plain', file('../public/'+name)]]),
 ]);
 const html = file('../public/index.html');
@@ -257,6 +258,13 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
       if (request.headers['content-length'] > maxBody) throw new Fault(413, 'Request body exceeds 4096 bytes');
       if (!request.url?.startsWith('/') || request.url.length > 2048) throw new Fault(400, 'Invalid request path');
       const pathname = new URL(request.url, 'http://arena.invalid').pathname;
+      if (pathname === '/api/clubs') {
+        limit(request, pathname);
+        const params = new URL(request.url, audience).searchParams;
+        const body = request.method === 'POST' ? await jsonBody(request) : null;
+        const msg = clubMessage(request.method,params,body,audience,clock());
+        return json(response,await clubRoute(db,circuit,msg,fresh(chain,clock())?chain:null,clock()));
+      }
       if (pathname === '/api/circuit') {
         limit(request, pathname);
         const params = new URL(request.url, audience).searchParams;

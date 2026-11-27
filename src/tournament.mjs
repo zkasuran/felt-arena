@@ -66,7 +66,7 @@ function rank(event, entries, firstPlace) {
     let j = i;
     while (j < entries.length && entries[j].value === entries[i].value) j++;
     const span = table.slice(place - 1, place - 1 + j - i);
-    const points = Math.floor(span.reduce((sum, value) => sum + value, 0) / (j - i));
+    const points = span.reduce((sum, value) => sum + value, 0) / (j - i);
     for (const { seat } of entries.slice(i, j)) {
       const entry = event.seats[seat];
       entry.place = place;
@@ -90,8 +90,10 @@ export function settle(event, now) {
     const seat = event.seats[i];
     seat.stack = hand.stacks[i] + hand.result.net[i];
     const own = hand.moves.filter((move) => move.seat === i);
-    if (own.some((move) => move.auto === null)) seat.timeouts = 0;
-    seat.timeouts += own.filter((move) => move.auto === 'timeout').length;
+    for (const move of own) {
+      if (move.auto === null) seat.timeouts = 0;
+      else if (move.auto === 'timeout') seat.timeouts++;
+    }
     if (!seat.bot && seat.timeouts >= 2) seat.away = true;
     if (seat.stack === 0) busted.push({ seat: i, value: hand.stacks[i] });
   });

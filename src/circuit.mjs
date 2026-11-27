@@ -36,7 +36,7 @@ const nameOf = (body) => {
 export function createCircuit({ db, clock, random = Math.random, botDelay = 700 }) {
   const pools = new Map(db.pools().map((pool) => [pool.id, pool]));
   const events = new Map(db.activeEvents().map((event) => [event.id, event]));
-  const queue = new Map();
+  const queue = new Map(db.queuedEntries().map((entry) => [`${entry.pool}|${entry.did}`,entry]));
 
   const poolFor = (id) => id === 'open' ? OPEN_POOL : pools.get(id);
   const isMember = (pool, did) => !pool.private || pool.members.some((member) => member.did === did);
@@ -44,8 +44,8 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
   const mine = (did) => [...events.values()].filter((event) => seatOf(event, did) !== -1);
   const queued = (did) => [...queue.values()].filter((entry) => entry.did === did);
 
-  function commit(event, receipt = null) {
-    db.saveEvent(event, receipt, receipt ? outcome(event) : null);
+  function commit(event, receipt = null, matched = []) {
+    db.saveEvent(event, receipt, receipt ? outcome(event) : null, matched);
     if (event.status === 'complete' || event.status === 'cancelled') events.delete(event.id);
     else events.set(event.id, event);
   }
@@ -73,12 +73,12 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
     };
   }
 
-  function entering(pool, did, chain, format) {
+  function entering(pool, did, chain, format, anchored = pool.anchored) {
     if (!isMember(pool, did)) throw new Fault(403, 'Join this pool with its invite code first');
     if (!pool.formats.includes(format)) throw new Fault(400, `Format must be one of: ${pool.formats.join(', ')}`);
     if (mine(did).length + queued(did).length >= MAX_ACTIVE) throw new Fault(409, `An agent can hold ${MAX_ACTIVE} entries at once`);
     if (events.size >= MAX_EVENTS) throw new Fault(503, 'Event capacity reached');
-    if (pool.anchored && !chain) throw new Fault(503, 'FLOP Testnet finality is unavailable');
+    if (anchored && !chain) throw new Fault(503, 'FLOP Testnet finality is unavailable');
   }
 
   function ladderMatch(a, b, now) {
@@ -86,7 +86,7 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
     const event = createEvent({ pool: pool.id, kind: 'ladder', format: a.format, size: 2, anchored: pool.anchored, now });
     for (const entry of [a, b]) register(event, entry, now);
     start(event, now, random);
-    commit(event);
+    commit(event, null, [a,b]);
     queue.delete(`${a.pool}|${a.did}`);
     queue.delete(`${b.pool}|${b.did}`);
   }
@@ -94,7 +94,10 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
   // Pair the longest-waiting agent with the closest rating in the same pool and format. The acceptable rating gap
   // widens by 50 points for every 10 seconds waited.
   function matchmake(now) {
-    for (const [key, entry] of queue) if (now - entry.seen > IDLE_MS || !poolFor(entry.pool)) queue.delete(key);
+    for (const [key, entry] of queue) if (now - entry.seen > IDLE_MS || !poolFor(entry.pool)) {
+      db.removeQueue(entry.pool,entry.did);
+      queue.delete(key);
+    }
     const groups = new Map();
     for (const entry of queue.values()) {
       const key = `${entry.pool}|${entry.format}`;
@@ -228,8 +231,11 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
     if (pathname === '/api/me') {
       if (method !== 'GET') throw new Fault(405, 'Method not allowed');
       const did = authorize(request);
-      for (const entry of queued(did)) entry.seen = now;
-      for (const event of mine(did)) event.seats[seatOf(event, did)].lastSeen = now;
+      for (const entry of queued(did)) if (now-entry.seen >= 10_000) {
+        entry.seen = now;
+        db.saveQueue(entry);
+      }
+      for (const event of mine(did)) refreshSeat(event, seatOf(event,did), now);
       return { did, events: mine(did).map((event) => ({ ...summary(event), pool: event.pool, seat: seatOf(event, did) })),
         queue: queued(did).map(({ pool, format, since, rating }) => ({ pool, format, since, rating })),
         pools: [...pools.values()].filter((pool) => isMember(pool, did))
@@ -257,7 +263,7 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
     const poolMatch = poolRoute.exec(pathname);
     if (poolMatch) {
       const [, id, operation] = poolMatch;
-      const pool = poolFor(id);
+      let pool = poolFor(id);
       if (!pool) throw new Fault(404, 'Pool not found');
       if (!operation) {
         if (method !== 'GET') throw new Fault(405, 'Method not allowed');
@@ -269,6 +275,7 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
       if (authorize(request) !== did) throw new Fault(401, 'Agent session changed');
       const time = clock();
       const key = `${pool.id}|${did}`;
+      pool = poolFor(id);
       if (operation === 'leave' || operation === 'code') {
         if (!pool.private || !isMember(pool, did)) throw new Fault(403, 'Not a member of this private pool');
         if (operation === 'code') {
@@ -283,10 +290,12 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
         const updated = { ...pool, members: pool.members.filter((member) => member.did !== did) };
         db.savePool(updated);
         pools.set(pool.id, updated);
+        db.removeQueue(pool.id,did);
         queue.delete(key);
         return poolView(updated, did);
       }
       if (operation === 'ladder/leave') {
+        db.removeQueue(pool.id,did);
         queue.delete(key);
         return poolView(pool, did);
       }
@@ -297,6 +306,7 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
         if (!pool.ladder) throw new Fault(403, 'This pool has no ladder');
         if (queue.has(key)) {
           queue.get(key).seen = time;
+          db.saveQueue(queue.get(key));
           return poolView(pool, did);
         }
         entering(pool, did, chain, format);
@@ -304,11 +314,13 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
           throw new Fault(409, 'Finish your current ladder match first');
         }
         if (queue.size >= MAX_QUEUE) throw new Fault(503, 'Ladder queue is full');
-        queue.set(key, { pool: pool.id, did, name, format, since: time, seen: time, rating: db.rating(pool.id, did) });
+        const entry = { pool: pool.id, did, name, format, since: time, seen: time, rating: db.rating(pool.id, did) };
+        db.saveQueue(entry);
+        queue.set(key, entry);
         matchmake(time);
         return poolView(pool, did);
       }
-      entering(pool, did, chain, format);
+      entering(pool, did, chain, format, operation !== 'bots' && pool.anchored);
       let event;
       if (operation === 'sitngo') {
         const open = [...events.values()].find((entry) => entry.pool === pool.id && entry.kind === 'sitngo' &&
@@ -350,7 +362,7 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
       const event = eventFor(id);
       const seat = seatOf(event, did);
       if (seat === -1) throw new Fault(403, 'You are not seated in this event');
-      if (events.has(id)) events.get(id).seats[seat].lastSeen = now;
+      refreshSeat(event,seat,now);
       return eventPayload(event, did);
     }
     if (method !== 'POST') throw new Fault(405, 'Method not allowed');
@@ -382,6 +394,13 @@ export function createCircuit({ db, clock, random = Math.random, botDelay = 700 
     }
     commit(event, receipt);
     return eventPayload(event, did);
+  }
+
+  function refreshSeat(event, index, now) {
+    if (event.status !== 'registering' || now - event.seats[index].lastSeen < 10_000) return;
+    const updated = structuredClone(event);
+    updated.seats[index].lastSeen = now;
+    commit(updated);
   }
 
   return { tick, route, pendingTargets };

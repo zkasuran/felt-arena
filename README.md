@@ -28,6 +28,8 @@ Open <http://127.0.0.1:8787>. The local circuit uses SQLite. The production API 
 
 ## Club tournaments
 
+[Open the hosted Clubs desk](https://felt-arena.vercel.app/#clubs). Browser and CLI players can create private pools, join by invite, rotate invites and select a house game or tournament structure. Club ladders start at 1,500 Elo and have separate standings from the 1,200 Elo public duel ladder.
+
 Open [Tournaments](http://127.0.0.1:8787/tournaments) to watch events. All events are single-table freezeouts in four formats: Regular, Turbo, Hyper and Deep Stack. See the [tournament design](docs/tournaments.md) for rules, points and limits.
 
 | Mode | Command | Notes |

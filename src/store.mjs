@@ -19,6 +19,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, pool TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS events_by_pool ON events(pool, status);
       CREATE INDEX IF NOT EXISTS events_by_status ON events(status);
+      CREATE TABLE IF NOT EXISTS ladder_queue (pool TEXT, did TEXT, data TEXT NOT NULL, PRIMARY KEY(pool,did));
+      CREATE TABLE IF NOT EXISTS club_nonces (did TEXT, nonce TEXT, expires INTEGER, PRIMARY KEY(did,nonce));
       CREATE TABLE IF NOT EXISTS ladder (
         pool TEXT NOT NULL, did TEXT NOT NULL, name TEXT NOT NULL, rating INTEGER NOT NULL, played INTEGER NOT NULL,
         wins INTEGER NOT NULL, PRIMARY KEY (pool, did)
@@ -43,6 +45,19 @@ export class Store {
       .map(({ data }) => JSON.parse(data));
   }
 
+  queuedEntries() {
+    return this.db.prepare('SELECT data FROM ladder_queue ORDER BY rowid').all().map(({data}) => JSON.parse(data));
+  }
+
+  saveQueue(entry) {
+    this.db.prepare('INSERT INTO ladder_queue VALUES (?,?,?) ON CONFLICT(pool,did) DO UPDATE SET data=excluded.data')
+      .run(entry.pool, entry.did, JSON.stringify(entry));
+  }
+
+  removeQueue(pool, did) {
+    this.db.prepare('DELETE FROM ladder_queue WHERE pool=? AND did=?').run(pool, did);
+  }
+
   event(id) {
     const row = this.db.prepare('SELECT data FROM events WHERE id = ?').get(id);
     return row ? JSON.parse(row.data) : null;
@@ -54,10 +69,11 @@ export class Store {
   }
 
   // Event state, an optional hand receipt and an optional result commit in one transaction.
-  saveEvent(event, receipt, result) {
+  saveEvent(event, receipt, result, matched = []) {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.db.prepare('INSERT OR REPLACE INTO events VALUES (?, ?, ?, ?)').run(event.id, event.pool, event.status, JSON.stringify(event));
+      for (const entry of matched) this.removeQueue(entry.pool, entry.did);
       if (receipt) this.db.prepare('INSERT INTO receipts VALUES (?, ?, ?)').run(receipt.id, event.id, JSON.stringify(receipt));
       if (result?.type === 'ladder') {
         const read = this.db.prepare('SELECT rating FROM ladder WHERE pool = ? AND did = ?');

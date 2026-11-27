@@ -19,7 +19,7 @@ export function circuitClient(key, base) {
       JSON.stringify(['felt/circuit/v2', origin, did, command, time, nonce, data]),
     );
     const body = JSON.stringify({ did, command, data, time, nonce, signature });
-    const res = await fetch(origin + '/api/circuit', {
+    const res = await fetch(origin + (command==='club'?'/api/clubs':'/api/circuit'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body,

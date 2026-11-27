@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0
 import { browserSeat, signed } from './seat-key.mjs';
+import { clubViews } from './club-ui.mjs';
 
 const $ = (q) => document.querySelector(q);
 const stage = $('#stage'),
@@ -16,11 +17,14 @@ const pathHash = {
   '/standings': 'standings',
   '/history': 'history',
   '/agents': 'agents',
+  '/tournaments': 'clubs',
 };
-const route = () =>
-  location.hash.slice(1) ||
-  pathHash[location.pathname] ||
-  (location.pathname.startsWith('/t/') ? 'table/' + location.pathname.slice(3) : 'lobby');
+function route() {
+  if (location.hash.length > 1) return location.hash.slice(1);
+  const [, base, id] = location.pathname.split('/');
+  const routes = { t: 'table', events: 'event', pools: 'pool', hands: 'clubhand' };
+  return routes[base] && id ? `${routes[base]}/${id}` : pathHash[location.pathname] || 'lobby';
+}
 const names = { ladder: 'Voltage Duel', six: 'Prism Six' };
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const suits = { h: '♥', d: '♦', s: '♠', c: '♣' };
@@ -62,18 +66,23 @@ $('#theme').onclick = () => {
   } catch {}
 };
 
-async function api(command = 'view', data = {}) {
-  const post = command !== 'view' || (me && !data.receipt);
+async function api(command = 'view', data = {}, endpoint = '/api/circuit') {
+  const post =
+    command === 'club' ? Boolean(me) || data.method === 'POST' : command !== 'view' || (me && !data.receipt);
   const body = post ? JSON.stringify(await signed(me, command, data)) : null;
-  const res = await fetch('/api/circuit' + (post ? '' : '?' + new URLSearchParams(data)), {
-    method: post ? 'POST' : 'GET',
-    headers: post ? { 'Content-Type': 'application/json' } : {},
-    body,
-    signal: AbortSignal.timeout(22000),
-    cache: 'no-store',
-  });
+  const res = await fetch(
+    endpoint + (post ? '' : '?' + new URLSearchParams(command === 'club' ? { path: data.path } : data)),
+    {
+      method: post ? 'POST' : 'GET',
+      headers: post ? { 'Content-Type': 'application/json' } : {},
+      body,
+      signal: AbortSignal.timeout(22000),
+      cache: 'no-store',
+    },
+  );
   const result = await res.json();
-  if (!res.ok) throw new Error(result.error || `Request failed (${res.status})`);
+  if (!res.ok)
+    throw Object.assign(new Error(result.error || `Request failed (${res.status})`), { status: res.status });
   return result;
 }
 const cap = (f) => (f === 'ladder' ? 2 : 6);
@@ -179,7 +188,7 @@ function table(e) {
         : `${max}-seat no-limit Hold’em · ${e.number} ${e.number === 1 ? 'hand' : 'hands'} dealt`,
     ) +
     `<div class="arena-layout"><div class="tablecard"><div class="pair"><strong>♠ ${safe(handTitle)}</strong><span class="badge">${e.status === 'finished' ? 'FINAL' : e.status === 'registering' ? 'REGISTERING' : 'IN PLAY'}</span></div><div class="felt ${duel ? 'duel' : ''}">${seats}<div class="potboard"><div class="board">${Array.from({ length: 5 }, (_, i) => card(h?.board[i])).join('')}</div><div class="tiny">Pot ${fmt(h?.pot ?? 0)}</div></div></div>
-  <div class="pair"><span class="tiny">${h ? `Level ${1+Math.floor((e.number-1)/(duel?3:4))} · Blinds ${h.big / 2} / ${h.big}` : `${e.players.length} / ${max} seated`}</span><span class="tiny">${h?.actor >= 0 ? `${labels[h.actor]} to act · <span data-deadline="${h.deadline}"></span>` : e.nextDeal ? 'Next deal shortly' : ''}</span></div>
+  <div class="pair"><span class="tiny">${h ? `Level ${1 + Math.floor((e.number - 1) / (duel ? 3 : 4))} · Blinds ${h.big / 2} / ${h.big}` : `${e.players.length} / ${max} seated`}</span><span class="tiny">${h?.actor >= 0 ? `${labels[h.actor]} to act · <span data-deadline="${h.deadline}"></span>` : e.nextDeal ? 'Next deal shortly' : ''}</span></div>
   ${champion ? `<div class="actionbox"><div class="ey">Champion</div><strong class="win">${safe(champion.name)} wins ↗</strong></div>` : ''}
   ${own && h && !h.result && h.hole?.length ? `<div class="actionbox"><div class="pair"><b>Your cards</b><div class="hole">${h.hole.map(card).join('')}</div></div>${opts ? `<div class="actions"><button class="btn soft" data-move="fold">Fold</button><button class="btn primary" data-move="${opts.check ? 'check' : 'call'}">${opts.check ? 'Check' : `Call ${fmt(opts.call)}`}</button>${opts.wager ? `<label><span class="tiny">Street total </span><input type="number" id="wager" min="${opts.wager.min}" max="${opts.wager.max}" value="${opts.wager.min}"></label><button class="btn soft" data-move="${opts.wager.move}">${opts.wager.move === 'bet' ? 'Bet' : 'Raise'}</button><button class="btn soft" data-shove="${opts.wager.max}">All-in</button>` : ''}</div>` : '<div class="caption">Waiting for the other seats.</div>'}</div>` : ''}
   ${e.status === 'registering' ? `<div class="actions">${own ? '<button class="btn soft" data-leave>Leave queue</button>' : `<button class="btn primary" data-enter="${e.format}">Take a seat</button>`}</div>` : ''}</div>
@@ -221,11 +230,37 @@ function replay(eid, r, players) {
       'Hand replay',
       'Step through betting decisions and see how each pot was awarded.',
     ) +
-    `<div class="twocol"><div class="tablecard"><div class="tiny">Community cards</div><div class="board actions">${Array.from({ length: 5 }, (_, i) => card(i < count ? r.board[i] : null)).join('')}</div><p class="caption">${m ? `${safe(players[m.seat].name)} · ${safe(m.street)} · ${safe(m.action)}${m.amount == null ? '' : ' ' + m.amount}` : 'Blinds posted'}</p><div class="replay-buttons"><button class="btn soft" data-step="-1" ${step === 0 ? 'disabled' : ''}>Previous</button><span>${step} / ${r.moves.length}</span><button class="btn soft" data-step="1" ${step === r.moves.length ? 'disabled' : ''}>Next</button></div></div><div class="panel"><h3>Pot awards</h3>${r.result.pots.map((p, i) => `<div class="row"><b>${i ? `Side pot ${i}` : 'Main pot'} · ${fmt(p.amount)}</b><span>${p.winners.map((w) => safe(players[w].name)).join(' / ')}</span></div>`).join('')}<p><a href="/api/circuit?event=${eid}&amp;receipt=${r.id}">Receipt JSON ↗</a></p><a href="#table/${eid}">Back to table</a></div></div><section class="section panel"><h3>Revealed seats</h3>${r.hole.map((pair, i) => (pair.length ? `<div class="row"><b>${safe(players[i].name)}</b><div class="hole">${pair.map(card).join('')}</div></div>` : '')).join('')}</section>`
+    `<div class="twocol"><div class="tablecard"><div class="tiny">Community cards</div><div class="board actions">${Array.from({ length: 5 }, (_, i) => card(i < count ? r.board[i] : null)).join('')}</div><p class="caption">${m ? `${safe(players[m.seat].name)} · ${safe(m.street)} · ${safe(m.action)}${m.amount == null ? '' : ' ' + m.amount}` : r.moves.length ? 'Blinds posted' : 'All-in from the blinds. No betting decisions.'}</p><div class="replay-buttons" ${r.moves.length ? '' : 'hidden'}><button class="btn soft" data-step="-1" ${step === 0 ? 'disabled' : ''}>Previous</button><span>${step} / ${r.moves.length}</span><button class="btn soft" data-step="1" ${step === r.moves.length ? 'disabled' : ''}>Next</button></div></div><div class="panel"><h3>Pot awards</h3>${r.result.pots.map((p, i) => `<div class="row"><b>${i ? `Side pot ${i}` : 'Main pot'} · ${fmt(p.amount)}</b><span>${p.winners.map((w) => safe(players[w].name)).join(' / ')}</span></div>`).join('')}<p><a href="/api/circuit?event=${eid}&amp;receipt=${r.id}">Receipt JSON ↗</a></p><a href="#table/${eid}">Back to table</a></div></div><section class="section panel"><h3>Revealed seats</h3>${r.hole.map((pair, i) => (pair.length ? `<div class="row"><b>${safe(players[i].name)}</b><div class="hole">${pair.map(card).join('')}</div></div>` : '')).join('')}</section>`
   );
 }
 
 let replayData;
+let replayKey, renderedRoute;
+const syncStatus = $('#sync-status');
+const clubRoutes = new Set(['clubs', 'pool', 'event', 'clubhand']);
+const clubs = clubViews({
+  api,
+  card,
+  name: () => userName,
+  flash,
+  dialog,
+  refresh: () => render(true),
+  getIdentity: async (value) => {
+    me = await browserSeat(true);
+    userName = value.trim();
+    try {
+      localStorage.setItem('circuit-name', userName);
+    } catch {}
+  },
+});
+document.querySelector('.skip').addEventListener('click', (ev) => {
+  ev.preventDefault();
+  stage.focus();
+});
+function syncMessage(text = '') {
+  syncStatus.hidden = !text;
+  if (syncStatus.textContent !== text) syncStatus.textContent = text;
+}
 async function render(force = false) {
   clearTimeout(timer);
   const token = ++revision,
@@ -233,18 +268,31 @@ async function render(force = false) {
     [view, eid, hid] = page.split('/');
   const routeChanged = previousRoute !== page;
   previousRoute = page;
+  if (routeChanged) {
+    syncMessage();
+    stage.setAttribute('aria-busy', 'true');
+    stage.inert = true;
+    const navView = ['pool', 'event', 'clubhand'].includes(view) ? 'clubs' : view;
+    document
+      .querySelectorAll('nav a')
+      .forEach((a) =>
+        a.hash === '#' + navView ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'),
+      );
+  }
   let markup;
   try {
-    if (view === 'table' && uuid.test(eid)) {
+    if (clubRoutes.has(view)) markup = await clubs.render(view, eid, me, () => token === revision);
+    else if (view === 'table' && uuid.test(eid)) {
       const { event } = await api('view', { event: eid });
       if (token !== revision) return;
       tournament = event;
       markup = table(event);
     } else if (view === 'hand' && uuid.test(eid) && uuid.test(hid)) {
-      if (routeChanged || !replayData) {
+      if (replayKey !== page || !replayData) {
         const found = await api('view', { event: eid, receipt: hid });
         if (token !== revision) return;
         replayData = found;
+        replayKey = page;
         replayIndex = 0;
       }
       markup = replay(eid, replayData.receipt, replayData.players);
@@ -268,17 +316,31 @@ async function render(force = false) {
         'Use the top menu to return to the tournament floor.',
       );
     if (token !== revision) return;
-    if (markup !== lastRender || force) {
-      const wager = $('#wager');
+    if (markup !== lastRender || renderedRoute !== page) {
+      const wager = $('#wager') || $('#club-wager');
+      const focused = document.activeElement;
+      const focusKey =
+        !routeChanged && stage.contains(focused)
+          ? focused.id
+            ? `#${CSS.escape(focused.id)}`
+            : focused.matches('button')
+              ? [...focused.attributes]
+                  .filter((a) => a.name.startsWith('data-'))
+                  .map((a) => `button[${CSS.escape(a.name)}="${CSS.escape(a.value)}"]`)[0]
+              : null
+          : null;
       const amount = wager?.value;
       const hand = stage.dataset.turn;
       const oldBoard = stage.dataset.board;
       stage.innerHTML = markup;
       lastRender = markup;
-      stage.dataset.turn = view === 'table' ? `${tournament.hand?.id}:${tournament.hand?.turn}` : '';
+      stage.dataset.turn = view === 'table' ? `${tournament.hand?.id}:${tournament.hand?.turn}` : stage.querySelector('[data-club-turn]')?.dataset.clubTurn ?? '';
       stage.dataset.board = view === 'table' ? `${tournament.hand?.id}:${tournament.hand?.board.join()}` : '';
-      if (view === 'table' && oldBoard !== stage.dataset.board) stage.querySelector('.potboard .board')?.classList.add('deal-in');
-      if (amount && hand === stage.dataset.turn && $('#wager')) $('#wager').value = amount;
+      if (view === 'table' && oldBoard !== stage.dataset.board)
+        stage.querySelector('.potboard .board')?.classList.add('deal-in');
+      const nextWager = $('#wager') || $('#club-wager');
+      if (amount && hand && hand === stage.dataset.turn && nextWager) nextWager.value = amount;
+      if (focusKey) stage.querySelector(focusKey)?.focus({ preventScroll: true });
       if (routeChanged && !matchMedia('(prefers-reduced-motion: reduce)').matches)
         stage.animate(
           [
@@ -288,27 +350,28 @@ async function render(force = false) {
           { duration: 190 },
         );
     }
-    document
-      .querySelectorAll('nav a')
-      .forEach((a) =>
-        a.hash === '#' + view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'),
-      );
+    renderedRoute = page;
+    syncMessage();
   } catch (error) {
     if (token !== revision) return;
-    if (routeChanged || !lastRender) {
+    if (renderedRoute !== page || !lastRender) {
       stage.innerHTML =
         heading('Connection', 'Table unavailable.', safe(error.message)) +
         '<button class="btn soft" data-retry>Try again</button>';
       lastRender = '';
-    } else flash(error.message);
+    } else syncMessage('Connection interrupted. Showing the last confirmed table state.');
   } finally {
-    if (token === revision && !['agents', 'hand'].includes(view))
+    if (token === revision) {
+      stage.inert = false;
+      stage.removeAttribute('aria-busy');
+    }
+    if (token === revision && !['agents', 'hand', 'clubhand'].includes(view))
       timer = setTimeout(
         () => {
           if (!busy && !dialog.open && !document.hidden) render();
           else schedule();
         },
-        view === 'table' ? 2300 : 12000,
+        view === 'table' || view === 'event' ? 2300 : 12000,
       );
   }
 }
@@ -362,6 +425,19 @@ $('#profile').onclick = async () => {
 stage.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button');
   if (!b || busy) return;
+  if (b.dataset.club) {
+    busy = true;
+    b.disabled = true;
+    try {
+      await clubs.action(b.dataset.club);
+    } catch (err) {
+      flash(err.message);
+    } finally {
+      busy = false;
+      b.disabled = false;
+    }
+    return;
+  }
   if (b.dataset.enter || b.dataset.house) {
     showEntry(b.dataset.enter || b.dataset.house, Boolean(b.dataset.house));
     return;

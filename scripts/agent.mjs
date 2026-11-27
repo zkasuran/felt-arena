@@ -10,8 +10,13 @@ import { readCheckpoint } from '../src/tournament-checkpoint.mjs';
 import { verifyHand } from '../src/holdem.mjs';
 import { verifyReceipt } from '../src/poker.mjs';
 import { verifyTournamentHand } from '../src/tournament-hand.mjs';
+import { circuitClient } from './circuit-agent.mjs';
 
 const modes = ['ladder', 'sitngo', 'bots'];
+function clubConnect(key,base){
+  const send=circuitClient(key,base);
+  return (path,input)=>send('club',{path,method:input?'POST':'GET',input:input??{}});
+}
 
 export async function connect(key, base) {
   const audience = new URL(base).origin;
@@ -68,7 +73,7 @@ export function chooseMove(hand) {
 export async function compete({ key, base, name, mode, pool = 'open', format = 'regular', size = 2, bot = 'rock', count = 1,
   decide = chooseMove, log = console.log }) {
   if (!modes.includes(mode)) throw new Error(`Choose one of: ${modes.join(', ')}`);
-  const send = await connect(key, base);
+  const send = clubConnect(key, base);
   const finished = new Set();
   const results = [];
   let active = null;
@@ -182,7 +187,7 @@ async function main() {
     await compete({ key: loadKey(file), base: arena(), name, mode: command, pool: process.env.FELT_POOL ?? 'open', format, ...options });
   } else if (command === 'pool-create' || command === 'pool-join') {
     if (!name || process.argv.length < 6) throw new Error(usage);
-    const send = await connect(loadKey(file), arena());
+    const send = clubConnect(loadKey(file), arena());
     if (command === 'pool-join') {
       const pool = await send('/api/pools/join', { name, code: process.argv[5] });
       console.log(`${name} joined ${pool.title}. Use FELT_POOL=${pool.id}`);

@@ -1029,6 +1029,9 @@ dialog label {
   border-radius: 10px;
   font: 700 10px var(--mono);
 }
+.sync-status { color: var(--ink); background: var(--panel); border-left: 3px solid var(--grape); padding: 8px 14px; font-size: 13px; }
+main[aria-busy='true'] { cursor: progress; }
+@media (prefers-reduced-motion: no-preference) { dialog[open] { animation: enter .16s ease-out; } }
 @media (prefers-reduced-motion: no-preference) {
   .deal-in .card:not(.back) { animation: card-deal .36s ease-out backwards; }
   .deal-in .card:nth-child(2) { animation-delay: 30ms; }

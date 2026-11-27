@@ -85,8 +85,7 @@ sooner than 2 seconds into the turn. Any action, or `POST /api/events/{id}/back`
 
 **Testnet anchoring.** Anchored events reuse the Finality Table flow: commit, wait for the target block, deal. The
 server caches finalized hashes by height so concurrent events can wait on different blocks. If a block cannot be
-confirmed within 3 minutes the draft is dropped and redealt. During a FLOP outage, anchored events pause and refuse new
-entries with `503`.
+confirmed within 3 minutes the draft is dropped and redealt. On a self-hosted server an RPC outage pauses anchored entries with `503`. The Vercel club service can use the verified release checkpoint for ranked deals. Bot games are unranked and do not require the RPC.
 
 ## Limits
 

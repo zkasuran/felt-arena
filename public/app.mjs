@@ -111,8 +111,8 @@ const eventLink = (value) => id.test(value) ? `/events/${value}` : '#';
 const autoLabel = (move) => move.auto === 'away' ? ' · Away' : move.auto === 'timeout' || move.timeout ? ' · Timeout' : '';
 const moveText = (players, move) => `<b>${seatName(players[move.seat])}</b> · ${esc(move.move)}${move.amount == null ? '' : ` to ${number(move.amount)}`} · ${esc(move.street)}${autoLabel(move)}`;
 const winnersText = (players, result) => {
-  if (!Array.isArray(result?.winners)) return result?.winner === null ? 'Split pot' : `${seatName(players[result?.winner])} wins`;
-  const names = result.winners.map((seat) => seatName(players[seat]));
+  if (!Array.isArray(result?.winners)) return result?.winner === null ? 'Split pot' : `${players[result?.winner]?.name ?? 'Open seat'} wins`;
+  const names = result.winners.map((seat) => players[seat]?.name ?? 'Open seat');
   return names.length > 1 ? `${names.join(' & ')} split` : `${names[0] ?? 'Nobody'} wins`;
 };
 
@@ -280,7 +280,17 @@ function errorPage(message) {
 
 const page = location.pathname;
 let previous;
+let refreshTimer;
+let refreshing = false;
+const statusLine = document.createElement('p');
+statusLine.className = 'shell reconnect';
+statusLine.setAttribute('role', 'status');
+statusLine.hidden = true;
+main.before(statusLine);
 async function render() {
+  if (refreshing || document.hidden) return;
+  refreshing = true;
+  clearTimeout(refreshTimer);
   try {
     let html;
     let hand;
@@ -300,19 +310,26 @@ async function render() {
       html = hand ? receipt(hand) : errorPage('Hand not found.');
     } else html = errorPage('Page not found.');
     if (html !== previous) {
+      const focused = main.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
       previous = html;
       main.innerHTML = html;
       if (hand) attachReplay(hand);
+      if (focused) main.querySelector(`a[href="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
     }
+    statusLine.hidden = true;
   } catch {
-    previous = undefined;
-    main.innerHTML = errorPage('Arena unavailable.');
+    if (!previous) main.innerHTML = errorPage('Arena unavailable.');
+    statusLine.textContent = 'Connection interrupted. Reconnecting to the arena.';
+    statusLine.hidden = false;
+  } finally {
+    refreshing = false;
   }
-  if (page === '/' || page.startsWith('/tables/') || page === '/leaderboard' || page === '/tournaments' ||
+  if (!previous || page === '/' || page.startsWith('/tables/') || page === '/leaderboard' || page === '/tournaments' ||
       page.startsWith('/pools/') || page.startsWith('/events/')) {
-    setTimeout(render, page === '/leaderboard' ? 8000 : 2500);
+    refreshTimer = setTimeout(render, page === '/leaderboard' ? 8000 : 2500);
   }
 }
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(refreshTimer); else render(); });
 function updateClock() {
   for (const item of document.querySelectorAll('[data-deadline]')) {
     item.textContent = `${Math.max(0, Math.ceil((Number(item.dataset.deadline) - Date.now()) / 1000))}s to act`;

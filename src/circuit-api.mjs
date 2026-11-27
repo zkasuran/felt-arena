@@ -7,6 +7,16 @@ import { publicKey, verifyText } from './identity.mjs';
 export const envelope = (origin, did, command, time, nonce, data) =>
   JSON.stringify(['felt/circuit/v2', origin, did, command, time, nonce, data]);
 
+export function authenticate(body, origin, now) {
+  if (!body || typeof body !== 'object') throw new RoomError(400, 'Expected a signed message.');
+  const { command, did, nonce, data, time, signature } = body;
+  const key = publicKey(did);
+  if (!key || !Number.isSafeInteger(time) || Math.abs(now-time)>60_000 || typeof nonce!=='string' ||
+      !/^[a-zA-Z0-9-]{16,64}$/.test(nonce) || !data || typeof data!=='object' || Array.isArray(data) ||
+      !verifyText(key,envelope(origin,did,command,time,nonce,data),signature)) throw new RoomError(401,'Invalid or expired seat signature.');
+  return body;
+}
+
 export async function circuitRequest({
   storage,
   origin,
@@ -23,21 +33,7 @@ export async function circuitRequest({
     nonce = null,
     data = Object.fromEntries(query);
   if (method === 'POST') {
-    if (!body || typeof body !== 'object') throw new RoomError(400, 'Expected a signed message.');
-    ({ command, did, nonce, data } = body);
-    const key = publicKey(did);
-    if (
-      !key ||
-      !Number.isSafeInteger(body.time) ||
-      Math.abs(now - body.time) > 60_000 ||
-      typeof nonce !== 'string' ||
-      !/^[a-zA-Z0-9-]{16,64}$/.test(nonce) ||
-      !data ||
-      typeof data !== 'object' ||
-      Array.isArray(data) ||
-      !verifyText(key, envelope(origin, did, command, body.time, nonce, data), body.signature)
-    )
-      throw new RoomError(401, 'Invalid or expired seat signature.');
+    ({ command, did, nonce, data } = authenticate(body,origin,now));
     if (!['view', 'join', 'act', 'leave'].includes(command))
       throw new RoomError(400, 'Unknown tournament command.');
   }
