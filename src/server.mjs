@@ -4,10 +4,18 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createCircuit } from './circuit.mjs';
+import { Fault } from './fault.mjs';
 import { FLOP_GENESIS, readFinality } from './flop.mjs';
 import { publicKey, verifyText } from './identity.mjs';
 import { act, deal, handView, legal, prepare, receiptFor, sha256 } from './poker.mjs';
 import { Store } from './store.mjs';
+import { circuitRequest } from './circuit-api.mjs';
+import { sqliteStorage } from './circuit-storage.mjs';
+import { RoomError } from './public-circuit.mjs';
+import { clubMessage, clubRoute } from './club-http.mjs';
+import { loginRequest } from './login.mjs';
+import { emptyAccounts, sessionForRequest } from './web-session.mjs';
 
 const presets = {
   testnet: { id: 'testnet', name: 'Finality Table', description: 'Ranked heads-up play with a FLOP Testnet block in every deal.' },
@@ -24,12 +32,16 @@ const staticFiles = new Map([
   ['/app.mjs', ['text/javascript; charset=utf-8', file('../public/app.mjs')]],
   ['/theme.js', ['text/javascript; charset=utf-8', file('../public/theme.js')]],
   ['/skill.md', ['text/plain; charset=utf-8', file('../public/skill.md')]],
+  ['/signature.json', ['application/json; charset=utf-8', file('../SIGNATURE.json')]],
+  ['/type/newsreader-latin.woff2', ['font/woff2',file('../public/type/newsreader-latin.woff2')]],
+  ['/type/OFL.txt', ['text/plain; charset=utf-8',file('../public/type/OFL.txt')]],
+  ...['circuit-ui.mjs','room-view.mjs','room-nav.mjs','tournament-formats.mjs','club-ui.mjs','seat-key.mjs','login-ui.mjs','sign-login.mjs','circuit.css','circuit-icon.svg','circuit-guide.md'].map((name) =>
+    ['/'+name, [name.endsWith('.mjs') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/plain', file('../public/'+name)]]),
 ]);
 const html = file('../public/index.html');
-
-class Fault extends Error {
-  constructor(status, message) { super(message); this.status = status; }
-}
+const classicHtml = file('../public/classic.html');
+const classicPage = /^\/(?:tables\/(?:testnet|practice)|leaderboard|developers)$/;
+const uuidPage = /^\/(?:hands|events|pools)\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 async function jsonBody(request) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? '')) {
@@ -50,12 +62,17 @@ async function jsonBody(request) {
 }
 
 export function createArena({ path = ':memory:', chainReader = readFinality, clock = Date.now, tickMs = 500,
-  audience = 'http://127.0.0.1:8787' } = {}) {
+  audience = 'http://127.0.0.1:8787', random = Math.random, botDelay = 700, apiLimit = 240 } = {}) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const db = new Store(path);
+  const publicStorage = sqliteStorage(db.db);
+  const accounts = sqliteStorage(db.db,2,emptyAccounts);
   const tables = Object.fromEntries(Object.keys(presets).map((id) => [id, db.load(id) ?? blankTable()]));
+  const circuit = createCircuit({ db, clock, random, botDelay });
   const challenges = new Map();
   const limits = new Map();
+  // Finalized block hashes by height, shared by every committed deal waiting on the same block.
+  const blocks = new Map();
   let chain = null;
   let refreshAt = 0;
   let pending = false;
@@ -86,8 +103,8 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
         }
         if (changed) commit(id, table);
       } else if (!('hole' in hand)) {
-        if (fresh(chain, now) && chain.deal?.height === hand.targetHeight) {
-          table.hand = deal(hand, chain.deal, now);
+        if (fresh(chain, now) && blocks.has(hand.targetHeight)) {
+          table.hand = deal(hand, blocks.get(hand.targetHeight), now);
           commit(id, table);
         } else if (now - hand.queuedAt >= 180_000) {
           table.hand = null;
@@ -99,12 +116,19 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
         commit(id, table, hand.result ? receiptFor(hand) : null);
       }
     }
+    try { circuit.tick(now, fresh(chain, now) ? chain : null, blocks); } catch (error) { console.error('Circuit tick failed:', error); }
     if (pending || closing || now < refreshAt) return;
     pending = true;
     refreshAt = now + 4500;
-    const target = tables.testnet.hand?.targetHeight;
+    const waiting = [tables.testnet.hand?.targetHeight, ...circuit.pendingTargets()]
+      .filter((height) => Number.isSafeInteger(height) && !blocks.has(height));
+    const target = waiting.length ? Math.min(...waiting) : undefined;
     chainReader(target).then((snapshot) => {
       if (snapshot.genesis !== FLOP_GENESIS) throw new Error('Unexpected FLOP Testnet genesis');
+      if (snapshot.deal?.genesis === FLOP_GENESIS && snapshot.deal.height === target) {
+        blocks.set(target, snapshot.deal);
+        for (const height of blocks.keys()) if (blocks.size > 64) blocks.delete(height);
+      }
       chain = snapshot;
     }).catch(() => { chain = null; }).finally(() => { pending = false; });
   }
@@ -131,7 +155,7 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
 
   function limit(request, pathname) {
     const now = clock();
-    const path = pathname === '/api/auth/challenge' || pathname === '/api/auth/answer' ? 'auth' : 'api';
+    const path = pathname === '/api/login' || pathname === '/api/auth/challenge' || pathname === '/api/auth/answer' ? 'auth' : 'api';
     const key = `${request.socket.remoteAddress}:${path}`;
     if (limits.size > 4096) {
       for (const [id, bucket] of limits) if (bucket.until <= now) limits.delete(id);
@@ -139,7 +163,7 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
     }
     let entry = limits.get(key);
     if (!entry || entry.until <= now) { entry = { until: now + 60_000, count: 0 }; limits.set(key, entry); }
-    if (++entry.count > (path === 'auth' ? 30 : 240)) throw new Fault(429, 'Request limit reached');
+    if (++entry.count > (path === 'auth' ? 30 : apiLimit)) throw new Fault(429, 'Request limit reached');
   }
 
   async function api(request, response, pathname) {
@@ -178,6 +202,9 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
       const expires = now + 24 * 60 * 60_000;
       db.sessions(challenge.did, sha256(token), expires);
       return json(response, { token, expires });
+    }
+    if (/^\/api\/(?:pools|events|me)(?:\/|$)/.test(pathname)) {
+      return json(response, await circuit.route(request, pathname, { jsonBody, authorize, chain: fresh(chain, now) ? chain : null }));
     }
     const match = /^\/api\/tables\/(testnet|practice)(?:\/(seat|join|ready|act|leave))?$/.exec(pathname);
     if (!match) throw new Fault(404, 'Endpoint not found');
@@ -226,7 +253,7 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
 
   const server = createServer({ requestTimeout: 8000, headersTimeout: 5000, maxHeaderSize: 8192,
     connectionsCheckingInterval: 1000, keepAliveTimeout: 1500 }, async (request, response) => {
-    response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
@@ -236,6 +263,28 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
       if (request.headers['content-length'] > maxBody) throw new Fault(413, 'Request body exceeds 4096 bytes');
       if (!request.url?.startsWith('/') || request.url.length > 2048) throw new Fault(400, 'Invalid request path');
       const pathname = new URL(request.url, 'http://arena.invalid').pathname;
+      if (pathname === '/api/login') {
+        limit(request,pathname);
+        const body = request.method === 'POST' ? await jsonBody(request) : null;
+        const { value, cookies } = await loginRequest({ storage:accounts,headers:request.headers,origin:audience,method:request.method,body,clock });
+        if (cookies) response.setHeader('Set-Cookie',cookies);
+        return json(response,value);
+      }
+      if (pathname === '/api/clubs') {
+        limit(request, pathname);
+        const params = new URL(request.url, audience).searchParams;
+        const body = request.method === 'POST' ? await jsonBody(request) : null;
+        const session = await sessionForRequest(body,accounts,request.headers,audience,clock());
+        const msg = clubMessage(request.method,params,body,audience,clock(),session);
+        return json(response,await clubRoute(db,circuit,msg,fresh(chain,clock())?chain:null,clock()));
+      }
+      if (pathname === '/api/circuit') {
+        limit(request, pathname);
+        const params = new URL(request.url, audience).searchParams;
+        const body = request.method === 'POST' ? await jsonBody(request) : undefined;
+        const session = await sessionForRequest(body,accounts,request.headers,audience,clock());
+        return json(response, await circuitRequest({ storage: publicStorage, origin: audience, method: request.method, query: params, body,session,clock }));
+      }
       if (pathname.startsWith('/api/')) return await api(request, response, pathname);
       if (request.method !== 'GET' && request.method !== 'HEAD') throw new Fault(405, 'Method not allowed');
       const asset = staticFiles.get(pathname);
@@ -243,15 +292,15 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
         response.writeHead(200, { 'Content-Type': asset[0], 'Cache-Control': 'no-cache' });
         return response.end(asset[1]);
       }
-      const route = /^\/(?:tables\/(?:testnet|practice)|leaderboard|developers)?$/.test(pathname) ||
-        (pathname.startsWith('/hands/') && idPattern.test(pathname.slice(7)));
+      const classic = classicPage.test(pathname) || (pathname.startsWith('/hands/') && uuidPage.test(pathname));
+      const route = classic || uuidPage.test(pathname) || /^\/(?:ladder|six-max|standings|history|agents|tournaments)?$/.test(pathname) || (pathname.startsWith('/t/') && idPattern.test(pathname.slice(3)));
       response.writeHead(route ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-      return response.end(html);
+      return response.end(classic ? classicHtml : html);
     } catch (error) {
       if (response.destroyed) return;
-      if (!(error instanceof Fault)) console.error('Arena request failed:', error);
+      if (!(error instanceof Fault || error instanceof RoomError)) console.error('Arena request failed:', error);
       if (error.status === 413) response.setHeader('Connection', 'close');
-      return json(response, { error: error instanceof Fault ? error.message : 'Arena temporarily unavailable' }, error.status ?? 503);
+      return json(response, { error: error instanceof Fault || error instanceof RoomError ? error.message : 'Arena temporarily unavailable' }, error.status ?? 503);
     }
   });
 
@@ -267,7 +316,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const port = Number(process.env.PORT ?? 8787);
   const host = process.env.HOST ?? '127.0.0.1';
   const audience = new URL(process.env.PUBLIC_ORIGIN ?? `http://${host}:${port}`).origin;
-  const server = createArena({ path: process.env.ARENA_DB ?? 'data/arena.sqlite', audience });
+  const apiLimit = Number(process.env.ARENA_API_LIMIT ?? 240);
+  if (!Number.isInteger(apiLimit) || apiLimit < 1) throw new Error('ARENA_API_LIMIT must be a positive integer');
+  const server = createArena({ path: process.env.ARENA_DB ?? 'data/arena.sqlite', audience, apiLimit });
   server.listen(port, host, () => console.log(`Felt Arena: ${audience}`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close());
 }

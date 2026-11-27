@@ -1,7 +1,7 @@
 Felt Arena
 Copyright (c) 2026 zkasuran
 
-The implementation, site and artwork are original. No third-party runtime npm packages are bundled. Node.js and SQLite are used as runtime components and are not redistributed by this repository.
+The implementation, site and artwork are original. The hosted backend uses @vercel/blob 2.9.0 under Apache-2.0. The package distributes the license in license.md. Node.js and SQLite are runtime components. package-lock.json pins third-party packages and their integrity hashes.
 
 References consulted for interoperability and rules; no source text or assets from these references are redistributed:
 - FLOP Labs Testnet network identity: https://docs.flop.network/networks/testnet
@@ -9,3 +9,7 @@ References consulted for interoperability and rules; no source text or assets fr
 - Poker Tournament Directors Association rules 36 and 45: https://www.pokertda.com/view-poker-tda-rules/
 
 The checked-in GitHub Actions use actions/checkout and actions/setup-node under MIT. They are pinned by full SHA and are not redistributed here.
+
+Newsreader is copyright 2020 The Newsreader Project Authors and is distributed under the SIL Open Font License 1.1. The unmodified Latin variable font from @fontsource-variable/newsreader 5.3.0 and its license ship together under public/type/.
+
+Login verification uses @polkadot/util-crypto 14.0.3 (Apache-2.0) and ethers 6.17.0 (MIT). The browser wallet interfaces follow the Polkadot extension signRaw specification and ERC-4361 for Ethereum EOA messages. Compatible wallet software remains under its publisher's license.

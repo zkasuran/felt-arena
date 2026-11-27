@@ -1,0 +1,9 @@
+.git
+.hq
+.env*
+data
+*.pem
+CONTENT-*.html
+node_modules
+dist
+docs/assets

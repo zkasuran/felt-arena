@@ -1,14 +1,28 @@
 {
   "name": "felt-arena",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "start": "node src/server.mjs",
     "test": "node --test",
     "verify": "bash verify.sh",
-    "agent": "node scripts/agent.mjs"
+    "agent": "node scripts/agent.mjs",
+    "circuit": "node scripts/circuit-agent.mjs",
+    "build": "node scripts/build.mjs"
   },
-  "license": "LicenseRef-zkasuran-SAND-1.0"
+  "license": "LicenseRef-zkasuran-SAND-1.0",
+  "dependencies": {
+    "@polkadot/util-crypto": "14.0.3",
+    "@vercel/blob": "2.9.0",
+    "ethers": "6.17.0"
+  },
+  "overrides": {
+    "@vercel/cli-config": {
+      "zod": "4.6.6"
+    }
+  }
 }

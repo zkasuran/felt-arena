@@ -111,6 +111,16 @@ h3 { margin: 0; font-size: 20px; line-height: 1.15; }
 .rank-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 90px 100px; gap: 8px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .rank-row:last-child { border-bottom: 0; }
 .replay-controls { margin-top: 16px; display: flex; align-items: center; gap: 12px; }
+.felt.ring { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "s2 s3 s4" "c c c" "s1 s0 s5"; align-items: center; gap: 14px 10px; border-radius: 110px; padding: 24px 28px; min-height: 340px; }
+.felt.ring::after { border-radius: 100px; }
+.felt.ring .center { grid-area: c; display: grid; gap: 10px; justify-items: center; }
+.felt.ring .seat { min-width: 0; width: 100%; max-width: 170px; }
+.seat.s0 { grid-area: s0; } .seat.s1 { grid-area: s1; } .seat.s2 { grid-area: s2; }
+.seat.s3 { grid-area: s3; } .seat.s4 { grid-area: s4; } .seat.s5 { grid-area: s5; }
+.seat.folded, .seat.out { opacity: .5; }
+.seat .bet { color: var(--accent); }
+.seat .hole { display: flex; gap: 3px; justify-content: center; margin-top: 4px; }
+.seat .hole .card { width: 25px; font-size: 13px; }
 .replay-controls button:disabled { opacity: .55; box-shadow: none; cursor: default; }
 @media (max-width: 900px) {
   .shell { width: calc(100% - 44px); }
@@ -134,6 +144,9 @@ h3 { margin: 0; font-size: 20px; line-height: 1.15; }
   .table-panel { padding: 12px; }
   .panel { padding: 16px; }
   .felt { min-height: 280px; }
+  .felt.ring { border-radius: 48px; padding: 16px 10px; gap: 10px 6px; }
+  .felt.ring::after { border-radius: 40px; }
+  .felt.ring .seat { padding: 4px; font-size: 12px; }
   .section-head { align-items: start; flex-direction: column; }
   .rank-row { grid-template-columns: 22px minmax(0, 1fr) 58px 54px; font-size: 13px; }
 }
