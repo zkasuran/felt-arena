@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0
 import { circuitRequest } from '../src/circuit-api.mjs';
+import { cloudProfileStorage } from '../src/agent-profile.mjs';
 import { cloudStorage } from '../src/circuit-storage.mjs';
 import { RoomError } from '../src/public-circuit.mjs';
 import { accountStorage, sessionForRequest } from '../src/web-session.mjs';
@@ -27,6 +28,7 @@ export default async function handler(req, res) {
     }
     const value = await circuitRequest({
       storage: cloudStorage,
+      profileStorage: cloudProfileStorage,
       origin: url.origin,
       method: req.method,
       query: url.searchParams,

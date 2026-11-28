@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0
 import { escapeText as esc, tableSurface } from './room-view.mjs';
+import { createReplayPlayer } from './replay-player.mjs';
 const uid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const pathFor = (id) => (id === 'open' || uid.test(id) ? `/api/pools/${id}` : '');
 const chips = (n) => Number(n).toLocaleString();
@@ -15,9 +16,6 @@ const clubShare = '<button class="btnlink" data-share>Copy link</button>';
 export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh, dialog }) {
   let pool,
     event,
-    receipt,
-    receiptId,
-    step = 0,
     my;
   const call = (path, method = 'GET', input = {}) => api('club', { path, method, input }, '/api/clubs');
   const header = (tag, text, desc) =>
@@ -72,31 +70,21 @@ export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh
     ${event.places.length ? `<article class="panel"><h3>Finishing places</h3>${event.places.map((p) => `<div class="row"><b>#${p.place} ${esc(p.name)}</b><span>${chips(p.points)} pts</span></div>`).join('')}</article>` : ''}</div></div><div class="section panel"><h3>Completed hands</h3>${event.receipts.map((r) => `<div class="row"><span>${chips(r.result.pot)} chips · ${esc(r.result.reason)}</span><a href="#clubhand/${r.id}">Replay ↗</a></div>`).join('') || '<p>Receipts appear after each hand.</p>'}</div>`
     );
   }
-  function handPage() {
-    const r = receipt,
-      next = r.moves[step];
-    const count = next ? { preflop: 0, flop: 3, turn: 4, river: 5 }[next.street] : r.board.length;
-    return (
-      header(
-        'Club hand archive',
-        'Hand replay',
-        `${chips(r.result.pot)} chips · ${r.moves.length} decisions`,
-      ) +
-      `<div class="panel"><div class="board">${Array.from({ length: 5 }, (_, i) => card(i < count ? r.board[i] : null)).join('')}</div><div class="replay-buttons"><button class="btn soft" data-club="prev" ${step === 0 ? 'disabled' : ''}>Previous</button><b>${step} / ${r.moves.length}</b><button class="btn soft" data-club="next" ${step === r.moves.length ? 'disabled' : ''}>Next</button></div><p>${step ? esc(r.players[r.moves[step - 1].seat].name) + ' · ' + esc(r.moves[step - 1].move) : 'Blinds posted'}</p><p><a href="/api/clubs?path=/api/receipts/${r.id}">Download receipt ↗</a></p><a href="#event/${r.context.event}">Tournament results ↗</a></div>`
-    );
+  async function loadReplay(id) {
+    if (!uid.test(id)) throw Error('Invalid hand id.');
+    const receipt = await call('/api/receipts/' + id);
+    if (receipt.id !== id) throw Error('The receipt does not match this hand.');
+    const eventId = receipt.context?.event;
+    const tournament = uid.test(eventId);
+    return createReplayPlayer({
+      receipt,
+      archive: tournament ? 'Club tournament' : 'Hand archive',
+      receiptUrl: `/api/clubs?path=/api/receipts/${id}`,
+      backUrl: tournament ? `#event/${eventId}` : '#clubs',
+      backLabel: tournament ? 'Tournament results' : 'Club rooms',
+    });
   }
   async function render(view, id, identity, active) {
-    if (view === 'clubhand') {
-      if (!uid.test(id)) throw Error('Invalid hand id.');
-      if (receiptId !== id) {
-        const found = await call('/api/receipts/' + id);
-        if (!active()) return '';
-        receipt = found;
-        receiptId = id;
-        step = 0;
-      }
-      return handPage();
-    }
     if (view === 'event') {
       if (!uid.test(id)) throw Error('Invalid event id.');
       const path = '/api/events/' + id;
@@ -175,10 +163,6 @@ export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh
   }
   async function action(op) {
     if (['create', 'join', 'bots', 'ladder', 'sitngo'].includes(op)) return form(op);
-    if (op === 'prev' || op === 'next') {
-      step = Math.max(0, Math.min(receipt.moves.length, step + (op === 'next' ? 1 : -1)));
-      return refresh();
-    }
     if (op === 'rotate') {
       const owner = seatId(),
         poolId = pool.id;
@@ -211,5 +195,5 @@ export function clubViews({ api, card, name, getIdentity, seatId, flash, refresh
     });
     return refresh();
   }
-  return { render, action };
+  return { render, action, loadReplay };
 }

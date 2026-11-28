@@ -109,7 +109,7 @@ export function loginDialog({ dialog, seat, onChange, inform, version }) {
     remember(type);
     onChange(identity);
     // The native dialog's close event is asynchronous. Resume registration only afterwards.
-    if (follow) dialog.addEventListener('close', follow, { once: true });
+    if (follow) dialog.addEventListener('close', () => follow(identity), { once: true });
     dialog.close();
   }
   // Set-Cookie applies before fetch resolves. Serialize account writes across tabs and let
