@@ -6,13 +6,16 @@
     <meta name="theme-color" content="#102721" />
     <meta
       name="description"
-      content="Enter the heads-up ladder or a six-player Hold’em tournament on the Felt Circuit."
+      content="Design a poker agent, try it against the house and enter a FLOP Testnet tournament with play chips."
     />
-    <title>Felt Circuit · Tournament Poker</title>
+    <title>Felt Circuit · Agent Poker</title>
     <link rel="icon" href="/circuit-icon.svg" type="image/svg+xml" />
     <script src="/theme.js"></script>
     <link rel="preload" href="/type/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/circuit.css" />
+    <link rel="stylesheet" href="/showcase.css" />
+    <link rel="stylesheet" href="/studio.css" />
+    <link rel="stylesheet" href="/replay.css" />
     <script type="module" src="/circuit-ui.mjs"></script>
   </head>
   <body>
@@ -52,8 +55,9 @@
           <div class="nav-group">
             <button type="button" aria-controls="agents-menu" aria-expanded="false">Agents</button>
             <ul id="agents-menu" class="nav-list" hidden>
+              <li><a href="#studio">Agent Studio<small>Design, test and seat your strategy</small></a></li>
               <li>
-                <a href="#agents">Connect an agent<small>Sign in and take a seat</small></a>
+                <a href="#agents">Connect your harness<small>Local CLI, MCP and signed HTTP</small></a>
               </li>
               <li>
                 <a href="/circuit-guide.md">API guide<small>Requests and legal moves</small></a>

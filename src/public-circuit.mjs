@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0
 import { randomUUID } from 'node:crypto';
 import { handRecord, move, newHand, nextSeat, options, projectHand } from './tournament-hand.mjs';
+import { decide, validateStrategy } from '../public/strategy.mjs';
 
 import { FORMATS } from '../public/tournament-formats.mjs';
 export { FORMATS };
 const names = ['Nova', 'Miso', 'Circuit', 'Jelly', 'Orbit'];
 const activeLimit = 32;
 const archiveLimit = 30;
+const agentActionLimit = 256;
+const automaticDelay = 650;
 export const initial = () => ({ version: 2, events: [], ranks: {}, used: [], serial: 0 });
 export class RoomError extends Error {
   constructor(status, message) {
@@ -18,6 +21,28 @@ const refuse = (status, message) => {
   throw new RoomError(status, message);
 };
 const seatOf = (event, did) => event.players.findIndex((player) => player.did === did);
+// Private event state is keyed by owner, independent of the public seat list and its queue order.
+const agentOf = (event, did) => event.agents?.find((agent) => agent.did === did);
+
+function snapshot(value) {
+  try {
+    return validateStrategy(value);
+  } catch {
+    refuse(400, 'Invalid agent strategy.');
+  }
+}
+
+function setStrategy(event, did, strategy, now) {
+  let agent = agentOf(event, did);
+  if (!agent) {
+    if (!strategy) return;
+    agent = { did, actions: 0, last: null };
+    (event.agents ??= []).push(agent);
+  }
+  if (strategy && agent.actions >= agentActionLimit) refuse(409, 'Agent action limit reached for this tournament.');
+  agent.strategy = strategy;
+  agent.enabledAt = now;
+}
 
 function startHand(event, button, now) {
   const format = FORMATS[event.format];
@@ -83,6 +108,10 @@ function finishHand(state, event, now) {
   }
   event.players.forEach((p, i) => {
     p.stack = h.result.stacks[i];
+    if (!p.stack || survivors === 1) {
+      const agent = agentOf(event, p.did);
+      if (agent) agent.strategy = null;
+    }
   });
   if (survivors === 1) {
     event.players.find((p) => p.stack).place = 1;
@@ -102,10 +131,38 @@ function botMove(h) {
   return [legal.check ? 'check' : strong || legal.call <= h.big * 2 ? 'call' : 'fold', null];
 }
 
+function takeDueTurn(state, event, now) {
+  const h = event.hand;
+  const player = event.players[h.actor];
+  const agent = player.bot ? null : agentOf(event, player.did);
+  const turnStart = h.moves.at(-1)?.at ?? h.started;
+  let at = h.deadline;
+  if (player.bot) at = Math.min(at, turnStart + automaticDelay);
+  if (agent?.strategy) at = Math.min(at, Math.max(turnStart, agent.enabledAt) + automaticDelay);
+  if (now < at) return false;
+
+  const timedOut = at === h.deadline;
+  const turn = h.moves.length;
+  let action, amount = null, decision;
+  if (timedOut) action = options(h).check ? 'check' : 'fold';
+  else if (player.bot) [action, amount] = botMove(h);
+  else {
+    decision = decide(agent.strategy, projectHand(h, h.actor));
+    ({ move: action, amount } = decision);
+  }
+  if (!move(h, action, amount, at, timedOut)) throw new Error('Invalid automatic tournament move');
+  if (decision) {
+    agent.last = { hand: h.id, turn, move: action, amount, reason: decision.reason };
+    if (++agent.actions >= agentActionLimit) agent.strategy = null;
+  }
+  if (h.result) finishHand(state, event, at);
+  return true;
+}
+
 // No timers in a serverless instance: each observer catches up due turns from saved deadlines.
-export function advanceEvent(state, event, now) {
+export function advanceEvent(state, event, now, budget = { remaining: 64 }) {
   let changed = false;
-  for (let step = 0; step < 64 && event.status === 'playing'; step++) {
+  for (let step = 0; step < 64 && budget.remaining > 0 && event.status === 'playing'; step++) {
     const h = event.hand;
     if (h.result) {
       if (now < event.nextDeal) break;
@@ -123,28 +180,28 @@ export function advanceEvent(state, event, now) {
       if (remaining > 2) back();
       startHand(event, button, event.nextDeal);
       if (event.hand.result) finishHand(state, event, event.hand.started);
-    } else {
-      const bot = event.players[h.actor].bot;
-      const at = bot ? (h.moves.at(-1)?.at ?? h.started) + 650 : h.deadline;
-      if (now < at) break;
-      const [action, amount] = bot ? botMove(h) : [options(h).check ? 'check' : 'fold', null];
-      if (!move(h, action, amount, at, !bot)) throw new Error('Invalid automatic tournament move');
-      if (h.result) finishHand(state, event, at);
-    }
+    } else if (!takeDueTurn(state, event, now)) break;
+    budget.remaining--;
     changed = true;
   }
   return changed;
 }
 
+export function publicPlayers(event) {
+  return event.players.map(({ did, name, bot, stack, place, joined }) => ({ did, name, bot, stack, place, joined }));
+}
+
 export function eventView(event, did) {
-  const { id, format, exhibition, status, players, created, ended, number, nextDeal, anchor, serial } = event;
+  const { id, format, exhibition, status, created, ended, number, nextDeal, anchor, serial } = event;
   const you = seatOf(event, did);
+  const owner = you >= 0 && !event.players[you].bot;
+  const agent = owner && agentOf(event, did);
   return {
     id,
     format,
     exhibition,
     status,
-    players,
+    players: publicPlayers(event),
     created,
     ended,
     number,
@@ -152,6 +209,7 @@ export function eventView(event, did) {
     anchor,
     serial,
     you,
+    ...(owner ? { agent: { enabled: Boolean(agent?.strategy), last: agent?.last ?? null } } : {}),
     hand: projectHand(event.hand, you),
     history: event.history.map(({ id, number, result, moves }) => ({
       id,
@@ -241,7 +299,7 @@ export function lobbyView(state, did) {
   };
 }
 
-export function join(state, did, { format, name, exhibition = false }, now, anchor) {
+export function join(state, did, { format, name, exhibition = false, strategy }, now, anchor) {
   if (
     !Object.hasOwn(FORMATS, format) ||
     typeof exhibition !== 'boolean' ||
@@ -249,6 +307,7 @@ export function join(state, did, { format, name, exhibition = false }, now, anch
     !/^[\w][\w .-]{0,23}$/.test(name)
   )
     refuse(400, 'Choose a format and a name of 1 to 24 characters.');
+  const policy = strategy === undefined ? null : snapshot(strategy);
   const existing = state.events.find(
     (e) =>
       e.status !== 'finished' &&
@@ -297,6 +356,7 @@ export function join(state, did, { format, name, exhibition = false }, now, anch
     place: null,
     joined: now,
   });
+  if (policy) setStrategy(event, did, policy, now);
   if (exhibition) {
     while (event.players.length < settings.seats) {
       const i = event.players.length - 1;
@@ -323,9 +383,18 @@ export function join(state, did, { format, name, exhibition = false }, now, anch
 export function changeEvent(state, event, did, command, data, now) {
   const i = seatOf(event, did);
   if (i < 0) refuse(403, 'You do not have a seat at this table.');
+  if (command === 'control') {
+    if (event.players[i].bot) refuse(403, 'House seats do not accept agent controls.');
+    if (event.status === 'finished' || event.players[i].place) refuse(409, 'Your tournament has ended.');
+    if (Object.keys(data).length !== 2 || data.event !== event.id || !Object.hasOwn(data, 'strategy'))
+      refuse(400, 'Control requires a tournament id and a strategy or null.');
+    setStrategy(event, did, data.strategy === null ? null : snapshot(data.strategy), now);
+    return;
+  }
   if (command === 'leave') {
     if (event.status !== 'registering') refuse(409, 'Registration closed when the match began.');
     event.players.splice(i, 1);
+    if (event.agents) event.agents = event.agents.filter((agent) => agent.did !== did);
     if (!event.players.length) state.events = state.events.filter((e) => e.id !== event.id);
     return;
   }

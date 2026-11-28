@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCircuit } from './circuit.mjs';
@@ -12,9 +12,11 @@ import { act, deal, handView, legal, prepare, receiptFor, sha256 } from './poker
 import { Store } from './store.mjs';
 import { circuitRequest } from './circuit-api.mjs';
 import { sqliteStorage } from './circuit-storage.mjs';
+import { emptyProfiles } from './agent-profile.mjs';
 import { RoomError } from './public-circuit.mjs';
 import { clubMessage, clubRoute } from './club-http.mjs';
 import { loginRequest } from './login.mjs';
+import { buildAgentKit } from '../scripts/agent-kit.mjs';
 import { emptyAccounts, sessionForRequest } from './web-session.mjs';
 
 const presets = {
@@ -27,21 +29,21 @@ const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const maxBody = 4096;
 
 const file = (relative) => readFileSync(new URL(relative, import.meta.url));
+const publicTypes = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', md: 'text/plain' };
 const staticFiles = new Map([
-  ['/styles.css', ['text/css; charset=utf-8', file('../public/styles.css')]],
-  ['/app.mjs', ['text/javascript; charset=utf-8', file('../public/app.mjs')]],
-  ['/theme.js', ['text/javascript; charset=utf-8', file('../public/theme.js')]],
-  ['/skill.md', ['text/plain; charset=utf-8', file('../public/skill.md')]],
   ['/signature.json', ['application/json; charset=utf-8', file('../SIGNATURE.json')]],
   ['/type/newsreader-latin.woff2', ['font/woff2',file('../public/type/newsreader-latin.woff2')]],
   ['/type/OFL.txt', ['text/plain; charset=utf-8',file('../public/type/OFL.txt')]],
-  ...['circuit-ui.mjs','room-view.mjs','room-nav.mjs','tournament-formats.mjs','club-ui.mjs','seat-key.mjs','login-ui.mjs','sign-login.mjs','circuit.css','circuit-icon.svg','circuit-guide.md'].map((name) =>
-    ['/'+name, [name.endsWith('.mjs') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/plain', file('../public/'+name)]]),
+  ...readdirSync(new URL('../public/', import.meta.url), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /^[a-z0-9-]+\.(?:m?js|css|svg|md)$/.test(entry.name))
+    .map(({ name }) => ['/' + name, [publicTypes[name.split('.').pop()] + '; charset=utf-8', file('../public/' + name)]]),
 ]);
 const html = file('../public/index.html');
 const classicHtml = file('../public/classic.html');
 const classicPage = /^\/(?:tables\/(?:testnet|practice)|leaderboard|developers)$/;
 const uuidPage = /^\/(?:hands|events|pools)\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; connect-src ";
+let agentKit;
 
 async function jsonBody(request) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? '')) {
@@ -67,6 +69,7 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
   const db = new Store(path);
   const publicStorage = sqliteStorage(db.db);
   const accounts = sqliteStorage(db.db,2,emptyAccounts);
+  const profileStorage = sqliteStorage(db.db, 3, emptyProfiles);
   const tables = Object.fromEntries(Object.keys(presets).map((id) => [id, db.load(id) ?? blankTable()]));
   const circuit = createCircuit({ db, clock, random, botDelay });
   const challenges = new Map();
@@ -253,7 +256,7 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
 
   const server = createServer({ requestTimeout: 8000, headersTimeout: 5000, maxHeaderSize: 8192,
     connectionsCheckingInterval: 1000, keepAliveTimeout: 1500 }, async (request, response) => {
-    response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    response.setHeader('Content-Security-Policy', pagePolicy + "'self'");
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
@@ -283,17 +286,27 @@ export function createArena({ path = ':memory:', chainReader = readFinality, clo
         const params = new URL(request.url, audience).searchParams;
         const body = request.method === 'POST' ? await jsonBody(request) : undefined;
         const session = await sessionForRequest(body,accounts,request.headers,audience,clock());
-        return json(response, await circuitRequest({ storage: publicStorage, origin: audience, method: request.method, query: params, body,session,clock }));
+        return json(response, await circuitRequest({ storage: publicStorage, profileStorage, origin: audience, method: request.method, query: params, body,session,clock }));
       }
       if (pathname.startsWith('/api/')) return await api(request, response, pathname);
       if (request.method !== 'GET' && request.method !== 'HEAD') throw new Fault(405, 'Method not allowed');
+      if (pathname === '/felt-agent-kit.tgz') {
+        agentKit ??= buildAgentKit();
+        response.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename="felt-agent-kit.tgz"', 'Cache-Control': 'no-cache' });
+        return response.end(agentKit);
+      }
+      if (pathname === '/gateway.html') {
+        response.setHeader('Content-Security-Policy', pagePolicy + 'https: http://localhost:* http://127.0.0.1:*');
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        return response.end(file('../public/gateway.html'));
+      }
       const asset = staticFiles.get(pathname);
       if (asset) {
         response.writeHead(200, { 'Content-Type': asset[0], 'Cache-Control': 'no-cache' });
         return response.end(asset[1]);
       }
       const classic = classicPage.test(pathname) || (pathname.startsWith('/hands/') && uuidPage.test(pathname));
-      const route = classic || uuidPage.test(pathname) || /^\/(?:ladder|six-max|standings|history|agents|tournaments)?$/.test(pathname) || (pathname.startsWith('/t/') && idPattern.test(pathname.slice(3)));
+      const route = classic || uuidPage.test(pathname) || /^\/(?:ladder|six-max|standings|history|agents|studio|tournaments)?$/.test(pathname) || (pathname.startsWith('/t/') && idPattern.test(pathname.slice(3)));
       response.writeHead(route ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return response.end(classic ? classicHtml : html);
     } catch (error) {

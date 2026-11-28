@@ -54,7 +54,9 @@ export async function checkpoint() {
     const { genesis, height, hash, checkedAt } = await readCheckpoint();
     checked = { genesis, height, hash, checkedAt, source: 'rpc' };
   } catch {
-    checked = checked ? { ...checked, source: 'saved' } : { ...releaseAnchor, source: 'release' };
+    checked = checked && checked.source !== 'release'
+      ? { ...checked, source: 'saved' }
+      : { ...releaseAnchor, source: 'release' };
   }
   expires = Date.now() + 30_000;
   return checked;

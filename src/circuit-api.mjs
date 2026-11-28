@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0
-import { advanceEvent, changeEvent, eventView, FORMATS, join, lobbyView, RoomError } from './public-circuit.mjs';
+import { advanceEvent, changeEvent, eventView, FORMATS, join, lobbyView, publicPlayers, RoomError } from './public-circuit.mjs';
 import { transaction } from './circuit-storage.mjs';
+import { agentProfileRequest } from './agent-profile.mjs';
+import { reviewStrategy } from './strategy-review.mjs';
 import { checkpoint } from './tournament-checkpoint.mjs';
 import { publicKey, verifyText } from './identity.mjs';
 
@@ -22,6 +24,7 @@ export function authenticate(body, origin, now, session = null) {
 
 export async function circuitRequest({
   storage,
+  profileStorage,
   origin,
   method,
   query,
@@ -38,23 +41,33 @@ export async function circuitRequest({
     data = Object.fromEntries(query);
   if (method === 'POST') {
     ({ command, did, nonce, data } = authenticate(body,origin,now,session));
-    if (!['view', 'join', 'act', 'leave'].includes(command))
+    if (command === 'agent-get' || command === 'agent-save') return agentProfileRequest(profileStorage, body, now);
+    if (!['view', 'join', 'act', 'leave', 'control', 'compare'].includes(command))
       throw new RoomError(400, 'Unknown tournament command.');
   }
   return transaction(storage, async (state) => {
+    if (command === 'compare') {
+      const event = state.events.find((entry) => entry.id === data.event);
+      const receipt = event?.history.find((r) => r.id === data.receipt);
+      if (!receipt) throw new RoomError(404, 'Completed hand not found.');
+      return { changed: false, value: { review: reviewStrategy(receipt, data.seat, data.strategy) } };
+    }
     let changed = false;
+    const catchUp = { remaining: 256 };
     const events = [];
     for (const e of state.events) {
       if (e.status === 'registering') {
         const seats = e.players.filter((p) => now - p.joined < 30 * 60_000);
         if (seats.length !== e.players.length) {
           e.players = seats;
+          if (e.agents) e.agents = e.agents.filter((agent) => seats.some((p) => p.did === agent.did));
           changed = true;
         }
         if (!seats.length) continue;
       }
       // A lobby reader can resume an idle table. The saved deadline determines the timeout.
-      if (!data.event || data.event === e.id) changed = advanceEvent(state, e, now) || changed;
+      if (command !== 'control' && (!data.event || data.event === e.id))
+        changed = advanceEvent(state, e, now, catchUp) || changed;
       events.push(e);
     }
     state.events = events;
@@ -64,7 +77,7 @@ export async function circuitRequest({
       if (command !== 'view') throw new RoomError(400, 'Receipts are read-only.');
       const receipt = event?.history.find((h) => h.id === data.receipt);
       if (!receipt) throw new RoomError(404, 'Hand record not found.');
-      return { value: { receipt, players: event.players }, changed };
+      return { value: { receipt, players: publicPlayers(event) }, changed };
     }
     if (command !== 'view') {
       state.used = state.used.filter((x) => x.expires > now);
@@ -90,6 +103,8 @@ export async function circuitRequest({
       } else {
         if (!event) throw new RoomError(400, 'A tournament id is required.');
         changeEvent(state, event, did, command, data, now);
+        // Revoke the previous snapshot before processing elapsed turns. Nonce replays return above.
+        if (command === 'control') advanceEvent(state, event, now, catchUp);
       }
       state.used.push({ did, nonce, expires: body.time + 60_001, event: event.id });
       changed = true;

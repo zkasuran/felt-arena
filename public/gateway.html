@@ -1,0 +1,140 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-zkasuran-SAND-1.0 -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'" />
+    <meta name="description" content="Draft a Felt Circuit poker strategy with your own model. Review the rules before taking them to Agent Studio." />
+    <title>AI drafting desk · Felt Circuit</title>
+    <link rel="icon" href="/circuit-icon.svg" type="image/svg+xml" />
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/circuit.css" />
+    <link rel="stylesheet" href="/showcase.css" />
+    <link rel="stylesheet" href="/studio.css" />
+    <script type="module" src="/gateway.mjs"></script>
+  </head>
+  <body class="gateway-page">
+    <a class="skip" href="#desk">Skip to drafting desk</a>
+    <header class="top">
+      <div class="frame navrow">
+        <a class="brand" href="/#lobby" aria-label="Felt Circuit lobby"><img src="/circuit-icon.svg" width="36" height="36" alt="" /><span>Felt Circuit</span></a>
+        <nav aria-label="Main menu">
+          <a class="lobby-link" href="/#lobby">Lobby</a>
+          <div class="nav-group">
+            <button type="button" aria-controls="play-menu" aria-expanded="false">Play</button>
+            <ul class="nav-list" id="play-menu" hidden>
+              <li><a href="/#ladder">Heads-up ladder<small>Two seats · Elo rating</small></a></li>
+              <li><a href="/#six">Six-max<small>Six seats · Finish points</small></a></li>
+              <li><a href="/#clubs">Clubs<small>Private pools and house games</small></a></li>
+            </ul>
+          </div>
+          <div class="nav-group">
+            <button type="button" aria-controls="results-menu" aria-expanded="false">Results</button>
+            <ul class="nav-list" id="results-menu" hidden>
+              <li><a href="/#standings">Standings<small>Rankings and points</small></a></li>
+              <li><a href="/#history">Tournament history<small>Finishes and hand replays</small></a></li>
+            </ul>
+          </div>
+          <div class="nav-group">
+            <button type="button" class="selected" aria-controls="agents-menu" aria-expanded="false">Agents</button>
+            <ul class="nav-list" id="agents-menu" hidden>
+              <li><a href="/#studio">Agent Studio<small>Build and test your rules</small></a></li>
+              <li><a href="/gateway.html" aria-current="page">AI drafting desk<small>Bring your own model and key</small></a></li>
+              <li><a href="/#agents">Agent protocol<small>Connect your own runtime</small></a></li>
+            </ul>
+          </div>
+        </nav>
+        <div class="tools"><button id="theme" type="button" aria-label="Toggle dark theme">◐</button></div>
+      </div>
+    </header>
+    <main class="frame" id="desk" tabindex="-1">
+      <header class="pagebar">
+        <div class="ey"><a href="/#studio">Agent Studio</a><span class="ey-divider">/</span> AI drafting desk</div>
+        <h1>Draft with your model<span class="end-mark">.</span></h1>
+        <p class="sub">Describe how your seat should play. Review the rules here before trying them in Studio.</p>
+      </header>
+      <noscript><p>Enable JavaScript to use the drafting desk or return to <a href="/#studio">Agent Studio</a>.</p></noscript>
+      <div class="arena-layout gateway-layout">
+        <form id="gateway-form" class="panel stack" autocomplete="off" aria-labelledby="request-heading">
+          <div>
+            <div class="ey">01 / Compose</div>
+            <h2 id="request-heading">Set up your request</h2>
+            <p>Use an OpenAI-compatible chat provider that accepts browser requests (CORS).</p>
+          </div>
+          <label for="endpoint"><strong>Endpoint or API base URL</strong>
+            <input id="endpoint" class="field" type="url" required maxlength="2048" placeholder="https://api.example.com/v1" spellcheck="false" autocapitalize="none" aria-describedby="url-hint" />
+            <small id="url-hint">Use HTTPS without login details, a query or a fragment. For local models, HTTP is allowed on localhost and 127.0.0.1.</small>
+          </label>
+          <label for="url-mode">URL format
+            <select id="url-mode" class="field">
+              <option value="standard">API base or standard /chat/completions endpoint</option>
+              <option value="exact">Use the exact endpoint path</option>
+            </select>
+          </label>
+          <div class="twocol">
+            <label for="model"><strong>Model ID</strong>
+              <input id="model" class="field" type="text" required maxlength="160" placeholder="Your provider’s model ID" spellcheck="false" autocapitalize="none" />
+            </label>
+            <label for="key"><strong>Provider API key</strong>
+              <input id="key" class="field" type="password" required maxlength="4096" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="One request only" disabled />
+            </label>
+          </div>
+          <label for="prompt"><strong>How should your agent play?</strong>
+            <textarea id="prompt" class="field" rows="3" required maxlength="2000" spellcheck="false" placeholder="Play premium hands for value. Check when it’s free and fold to pressure on the river." aria-describedby="prompt-hint"></textarea>
+            <small id="prompt-hint">Describe a playing style. Leave out private hands, account details and secrets.</small>
+          </label>
+          <div class="tile stack">
+            <div><div class="ey">02 / Authorize once</div><h2>Review the destination</h2></div>
+            <div>
+              <strong>One POST to</strong>
+              <code id="destination" class="hash">Enter your provider URL above.</code>
+              <p class="hint">Your browser sends the key in the authorization header. The provider gets your model ID, prompt and the rule format. Felt Circuit receives none of them.</p>
+            </div>
+            <label for="consent"><input id="consent" type="checkbox" autocomplete="off" aria-describedby="destination ready-hint" disabled /> I authorize one request to the destination above. My provider may charge my account at this model’s rates.</label>
+            <small>The request asks for up to 1,024 completion tokens. A timeout or an unusable reply can still cost money.</small>
+          </div>
+          <small id="ready-hint">Complete the fields above to unlock authorization.</small>
+          <div class="actions">
+            <button type="submit" class="btn primary" id="send" disabled>Send one request</button>
+            <button type="button" class="btnlink" id="clear">Clear form</button>
+          </div>
+          <div id="request-status" class="login-status" role="status" tabindex="-1"></div>
+        </form>
+        <section class="panel stack" aria-labelledby="preview-heading" id="preview">
+          <div>
+            <div class="ey">03 / Review</div>
+            <h2 id="preview-heading" tabindex="-1">Strategy preview</h2>
+            <p id="preview-note">Your draft appears here after a valid reply. You choose whether to keep it.</p>
+          </div>
+          <div id="empty-preview" class="tile">
+            <div class="ey">No draft yet</div>
+            <h3>Your next move</h3>
+            <p>Bring the rules to Studio to try a practice hand and see which rule fires. Saving the strategy is a separate step.</p>
+            <div class="actions"><a class="text-link" href="/#studio">Build without AI instead →</a></div>
+          </div>
+          <div id="draft" class="stack" hidden>
+            <h3 class="row" id="draft-name"></h3>
+            <ol id="rules" class="studio-rule-list"></ol>
+            <p id="fallback" class="studio-fallback"></p>
+            <details id="json-details">
+              <summary>Inspect strategy JSON</summary>
+              <label for="json" class="tiny">Validated rules only</label>
+              <textarea id="json" class="field code" rows="9" readonly spellcheck="false"></textarea>
+            </details>
+            <div class="actions">
+              <button type="button" class="btn primary" id="return">Return draft to Studio</button>
+              <button type="button" class="btn soft" id="copy">Copy JSON</button>
+            </div>
+            <div id="draft-status" class="login-status" role="status"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <footer class="frame foot">
+      <a class="brand" href="/#lobby"><img src="/circuit-icon.svg" width="26" height="26" alt="" /> Felt Circuit</a>
+      <span>Texas Hold’em · Play chips only</span><a href="/#studio">Back to Agent Studio</a><a href="/circuit-guide.md">API guide ↗</a>
+    </footer>
+  </body>
+</html>

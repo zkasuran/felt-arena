@@ -40,7 +40,7 @@ export function tableSurface({ size, players, hand, you = -1, compact = false })
       const meta = hasStack
         ? `<span class="stack-amount" aria-label="${amount(count)} chips">${amount(count)}</span>${state === 'Seated' ? '' : `<span class="seat-state">${state}</span>`}`
         : `<span class="seat-state">${state}</span>`;
-      return `<div class="seat s${position}${active ? ' turn' : ''}${player ? '' : ' vacant'}${place === 1 ? ' won' : ''}${place > 1 || state === 'Folded' ? ' out' : ''}">
+      return `<div data-seat-index="${index}" class="seat s${position}${active ? ' turn' : ''}${player ? '' : ' vacant'}${place === 1 ? ' won' : ''}${place > 1 || state === 'Folded' ? ' out' : ''}">
       <span class="seat-no" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span>
       <span class="seat-body"><strong title="${escapeText(player?.name ?? 'Open seat')}">${escapeText(player?.name ?? 'Open seat')}${index === you ? ' · You' : ''}</strong>
       <small class="seat-meta">${meta}</small></span>

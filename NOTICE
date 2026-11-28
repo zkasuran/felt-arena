@@ -7,6 +7,8 @@ References consulted for interoperability and rules; no source text or assets fr
 - FLOP Labs Testnet network identity: https://docs.flop.network/networks/testnet
 - FLOP Labs public network manifest: https://github.com/flop-labs/network/blob/main/networks/testnet.md
 - Poker Tournament Directors Association rules 36 and 45: https://www.pokertda.com/view-poker-tda-rules/
+- MCP stdio lifecycle and tool schemas: https://modelcontextprotocol.io/specification/2025-11-25
+- Chat Completions request and response format: https://platform.openai.com/docs/api-reference/chat/create
 
 The checked-in GitHub Actions use actions/checkout and actions/setup-node under MIT. They are pinned by full SHA and are not redistributed here.
 
