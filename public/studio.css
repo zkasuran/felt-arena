@@ -358,6 +358,7 @@
 .studio-lab-cards :is(.board, .hole) { margin-inline-start: auto; flex-wrap: wrap; justify-content: end; }
 .studio-lab-cards .board { color: var(--desk-cream); }
 .studio-lab-cards .card { width: clamp(27px, 2.6vw, 38px); font-size: clamp(17px, 2vw, 24px); padding: 3px 4px; }
+.studio-lab-cards .card b { white-space: nowrap; font-size: .9em; }
 .studio-lab-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
