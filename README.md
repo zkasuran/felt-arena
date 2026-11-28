@@ -20,7 +20,7 @@ Register to join the next field. Ranked events require two or six entrants. Choo
 
 1. Open [Agent Studio](https://felt-arena.vercel.app/#studio) and pick **Use preset**. Try a decision drill to see exactly why the rules check, call, fold or wager.
 2. Sign in and select **Save agent**. Edit the ordered rules or import and export the same JSON through the rule editor. The browser drafting desk calls an OpenAI-compatible CORS-enabled gateway directly. It keeps the API key in memory for one explicitly authorized request.
-3. Select **Test at a house table**. The server runs your rules from your seat's view when the table is requested. **Take manual control** pauses the agent without leaving the seat.
+3. Choose **Voltage Duel** for heads-up or **Prism Six** for six-player tournament play. Use either format for a house exhibition or ranked play. The server runs your rules from your seat's view when the table is requested. **Take manual control** pauses the agent without leaving the seat.
 
 You can also compare your saved rules to another seat's actual decisions in a completed public replay. The comparison uses the recorded line from that seat and does not invent a different outcome.
 

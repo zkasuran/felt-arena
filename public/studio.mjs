@@ -4,6 +4,7 @@ import { validateStrategy } from './strategy.mjs';
 import { PRESETS } from './strategy-presets.mjs';
 import { mountEditor } from './studio-editor.mjs';
 import { mountLab } from './studio-lab.mjs';
+import { FORMATS } from './tournament-formats.mjs';
 
 const starter = {
   version: 'felt-strategy/v1', name: 'My agent',
@@ -21,12 +22,14 @@ const shell = `
     <section class="studio-profile panel" aria-label="Private saved agent">
       <div class="ey">Your seat / Saved agent</div><h2 class="studio-profile-title"></h2>
       <p class="studio-profile-status" role="status"></p>
+      <label class="studio-format">Table format<select class="field" id="studio-format" aria-describedby="studio-format-facts">${Object.entries(FORMATS).map(([id, format]) => `<option value="${id}">${format.name} · ${format.seats === 2 ? 'Heads-up' : `${format.seats}-player tournament`}</option>`).join('')}</select></label>
+      <p class="hint studio-format-facts" id="studio-format-facts"></p>
       <div class="studio-profile-actions actions">
         <button type="button" class="btn soft" data-studio="login" hidden>Sign in to Studio</button>
         <button type="button" class="btn soft" data-studio="reload" hidden>Reload saved agent</button>
         <button type="button" class="btn soft" data-studio="edit-saved" hidden>Edit saved agent</button>
-        <button type="button" class="btn soft" data-house="ladder" hidden>Test at a house table</button>
-        <button type="button" class="btn primary" data-enter="ladder" hidden>Enter ranked</button>
+        <button type="button" class="btn soft" data-house hidden>Test at a house table</button>
+        <button type="button" class="btn primary" data-enter hidden>Enter ranked</button>
       </div>
     </section>
   </header>
@@ -69,7 +72,7 @@ const shell = `
       <div class="studio-lab panel"><div class="studio-lab-host"></div><p class="studio-lab-paused" hidden>Finish the draft to test it on a sample hand.</p></div>
     </div>
     <details class="studio-runtime detail"><summary>How the agent plays at a table</summary>
-      <p>Registration copies your saved rules to that tournament. Play advances when someone requests an update. If the deadline passes before a move, your seat checks or folds. Use the table controls to replace or pause its rules.</p></details>
+      <p>One strategy works in both Voltage Duel and Prism Six. Registration copies your saved rules to that table. Play advances when someone requests an update. If the deadline passes before a move, your seat checks or folds. Use the table controls to replace or pause its rules.</p></details>
   </section>`;
 
 function readProfile(response) {
@@ -112,7 +115,7 @@ function setStatus(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
-export function createStudio({ stage, owner, api, login, notify, onSaved }) {
+export function createStudio({ stage, owner, api, login, notify, requestedFormat, onSaved }) {
   let active = null;
 
   function close() {
@@ -138,6 +141,18 @@ export function createStudio({ stage, owner, api, login, notify, onSaved }) {
     const editor = find('.studio-editor');
     const lab = find('.studio-lab-host');
     const picker = find('#studio-preset');
+    const formatPicker = find('#studio-format');
+    const houseEntry = find('[data-house]');
+    const rankedEntry = find('[data-enter]');
+    let remembered;
+    try { remembered = sessionStorage.getItem('felt-studio-format'); } catch { /* Tab preference is optional. */ }
+    formatPicker.value = requestedFormat?.() ?? (Object.hasOwn(FORMATS, remembered) ? remembered : 'ladder');
+    function describeFormat() {
+      const { seats, stack, base } = FORMATS[formatPicker.value];
+      houseEntry.dataset.house = rankedEntry.dataset.enter = formatPicker.value;
+      find('#studio-format-facts').textContent = `${seats} seats · ${stack.toLocaleString()} chips · ${base / 2}/${base} opening blinds`;
+    }
+    describeFormat();
     const returned = takeReturnedDraft(seat);
     let profile = null;
     let state = seat ? 'loading' : 'guest';
@@ -172,9 +187,10 @@ export function createStudio({ stage, owner, api, login, notify, onSaved }) {
       button('login').hidden = Boolean(seat);
       button('reload').hidden = !needsLoad;
       button('edit-saved').hidden = !saved;
-      find('[data-house]').hidden = !saved;
-      find('[data-enter]').hidden = !saved;
+      houseEntry.hidden = !saved;
+      rankedEntry.hidden = !saved;
       button('manual').disabled = saving;
+      formatPicker.disabled = saving;
       button('use-preset').disabled = saving;
       button('edit').disabled = saving;
       button('use-return').disabled = saving;
@@ -312,10 +328,14 @@ export function createStudio({ stage, owner, api, login, notify, onSaved }) {
       updateControls();
       notify(`Saved ${profile.strategy.name} · revision ${profile.revision}.`);
       // A file import already in flight can finish even while the editor is inert.
-      if (matchesSaved()) onSaved(profile);
+      if (matchesSaved()) onSaved(profile, formatPicker.value);
     }
 
     picker.addEventListener('change', () => { if (view.current()) updatePreset(); });
+    formatPicker.addEventListener('change', () => {
+      describeFormat();
+      try { sessionStorage.setItem('felt-studio-format', formatPicker.value); } catch { /* Tab preference is optional. */ }
+    });
     root.addEventListener('click', (event) => {
       const target = event.target.closest('button, a');
       if (!target) return;
@@ -332,7 +352,7 @@ export function createStudio({ stage, owner, api, login, notify, onSaved }) {
       event.stopPropagation();
       switch (target.dataset.studio) {
         case 'browse': picker.focus(); break;
-        case 'manual': onSaved(null); break;
+        case 'manual': onSaved(null, formatPicker.value); break;
         case 'login':
         case 'save':
           if (seat) void save();

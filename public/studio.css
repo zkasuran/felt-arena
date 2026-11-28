@@ -156,6 +156,8 @@
 .studio-profile-title,
 .studio-return-title { margin-top: 10px; font: 600 clamp(1.8rem, 2.6vw, 2.65rem)/1.02 var(--display); }
 .studio-profile .studio-profile-status { color: var(--desk-cream); font-size: .92rem; }
+.studio-profile .studio-format { margin-top: .85rem; }
+.studio-profile .studio-format-facts { color: var(--desk-cream); margin: .4rem 0 0; }
 .studio-profile-actions { margin-top: 14px; gap: 8px; }
 .studio-profile .btn.soft { color: var(--desk-cream); background: transparent; border-color: var(--desk-violet); }
 .studio-profile .btn.soft:hover:not(:disabled) { color: var(--desk-black); background: var(--desk-violet); }

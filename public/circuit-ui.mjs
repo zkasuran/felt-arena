@@ -273,20 +273,35 @@ async function loadTournamentReplay(eid, hid) {
 
 let replayPlayer, renderedRoute;
 let entryRequest = 0;
-let pendingEntry = null;
+let pendingEntry;
+const entryKey = 'felt-studio-entry';
+try { pendingEntry = JSON.parse(sessionStorage.getItem(entryKey)); } catch { /* Handoff is optional. */ }
+function rememberEntry(value) {
+  pendingEntry = value;
+  try {
+    if (value) sessionStorage.setItem(entryKey, JSON.stringify(value));
+    else sessionStorage.removeItem(entryKey);
+  } catch { /* Registration still works in this document. */ }
+}
+function studioEntry() {
+  if (pendingEntry && pendingEntry.owner === me?.did && pendingEntry.expires > Date.now() &&
+      Object.hasOwn(FORMATS, pendingEntry.format) && typeof pendingEntry.exhibition === 'boolean') return pendingEntry;
+  return null;
+}
 const studio = createStudio({
   stage,
   owner: () => me?.did ?? null,
   api,
   login: (after) => showLogin(after),
   notify: flash,
-  onSaved(profile) {
-    const requested = pendingEntry;
-    pendingEntry = null;
-    if (requested && requested.owner === me?.did) {
-      showEntry(requested.format, requested.exhibition, profile);
+  requestedFormat: () => studioEntry()?.format,
+  onSaved(profile, format) {
+    const requested = studioEntry();
+    rememberEntry(null);
+    if (requested) {
+      showEntry(format, requested.exhibition, profile);
     } else if (profile === null) {
-      showEntry('ladder', true, null);
+      showEntry(format, true, null);
     }
   },
 });
@@ -478,12 +493,13 @@ async function showEntry(format, exhibition, profile) {
     }
     if (request !== entryRequest || owner !== me?.did || from !== route() || dialog.open) return;
     if (!profile) {
-      pendingEntry = { owner, format, exhibition };
+      rememberEntry({ owner, format, exhibition, expires: Date.now() + 20 * 60_000 });
       location.hash = 'studio';
       flash('Design your agent or choose to play this table manually.');
       return;
     }
   }
+  rememberEntry(null);
   const policy = profile?.strategy;
   const suggestedName = policy?.name?.replace(/[^\w .-]/g, '').replace(/^[^\w]+/, '').slice(0, 24) ?? '';
   $('#entry-body').innerHTML =
@@ -524,7 +540,7 @@ function accountLabel() {
 }
 function changeIdentity(identity) {
   studio.close();
-  pendingEntry = null;
+  if (pendingEntry?.owner !== identity?.did) rememberEntry(null);
   ++entryRequest;
   if (
     dialog.open &&
@@ -653,7 +669,7 @@ stage.addEventListener('click', async (ev) => {
 });
 window.addEventListener('hashchange', () => {
   ++entryRequest;
-  if (route() !== 'studio') pendingEntry = null;
+  if (route() !== 'studio') rememberEntry(null);
   if (dialog.open) dialog.close();
   window.scrollTo(0, 0);
   render(true);

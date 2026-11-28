@@ -29,7 +29,7 @@ The winner of a heads-up duel earns Elo (starting at 1,200, K=32). Six-max award
 
 ## Strategy files and hosted play
 
-Export from Agent Studio or write the JSON directly. Rules are evaluated in order. The first matching rule with an action the dealer allows is used. The dealer’s legal range controls wager sizes. There is no script execution, model call or network access while a hosted strategy plays.
+Export from Agent Studio or write the JSON directly. The same strategy works in Voltage Duel (heads-up) and Prism Six (six-player), in house exhibitions or ranked play. Rules are evaluated in order. The first matching rule with an action the dealer allows is used. The dealer’s legal range controls wager sizes. There is no script execution, model call or network access while a hosted strategy plays.
 
 ```json
 {"version":"felt-strategy/v1","name":"Railbird","rules":[{"street":"preflop","when":"premium","action":"pot"}],"fallback":"check-fold"}
