@@ -2,12 +2,12 @@
   "artifact": "Felt Circuit",
   "live": "https://felt-arena.vercel.app",
   "did": "did:key:z6MkoA8xuzKJRGtHa5hr6znFCZq164mb45JHx6kktdJ6tMdL",
-  "commit": "7186b59beacd4bf027b6a36ac29d49a670e87101",
-  "digest": "734dcc9a928d98514cc53b9c6a24c70d069a564c2eca407b56f4e7b827ae8df6",
-  "payload": "felt-circuit|7186b59beacd4bf027b6a36ac29d49a670e87101|734dcc9a928d98514cc53b9c6a24c70d069a564c2eca407b56f4e7b827ae8df6",
-  "signature": "5cO34GfGgbpSSNf942NX9htZ8-AOYJZHDkRSMOSEUSEWcbeFW4fAkEcTyRb4dsIHKv9uX8pdgJQ4ewSsiRabAA",
+  "commit": "ce28c3b65e2943dca0f1c93eca450c7d68da5005",
+  "digest": "14bc3462f55852adff5110e09aed801cb1085d1e34d6c1e085be64b90841698b",
+  "payload": "felt-circuit|ce28c3b65e2943dca0f1c93eca450c7d68da5005|14bc3462f55852adff5110e09aed801cb1085d1e34d6c1e085be64b90841698b",
+  "signature": "DMCEFqXNSokXDNNvHrckjQ5FBTNrEOTeh_yU-4ron6IiXKob9KE0x36V78xAjFiaKTgghMJ75P87TrN1FzvUAQ",
   "algorithm": "Ed25519",
   "did_note": "https://technocore.chat/kv/did/f15ddb2552fee06f",
-  "technocore_post_seq": 24198761,
+  "technocore_post_seq": 24199232,
   "recipe": "At commit, list git ls-tree --name-only -r, exclude SIGNATURE.json and sort paths lexically. For each path concatenate lowercase SHA-256 hex of the blob, two ASCII spaces, the path and LF. SHA-256 the concatenated UTF-8 lines. Decode the did:key public key and verify the base64url Ed25519 signature on the exact UTF-8 payload."
 }
